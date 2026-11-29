@@ -1,0 +1,18 @@
+{
+  "page": "https://example.com/launch",
+  "pins": [
+    {
+      "id": "pin-1",
+      "x": 120,
+      "y": 340
+    },
+    {
+      "id": "pin-2",
+      "x": 640,
+      "y": 180,
+      "role": "button",
+      "name": "Publish"
+    }
+  ],
+  "image": "data:image/png;base64,iVBORw0KGgo="
+}

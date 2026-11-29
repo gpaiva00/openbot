@@ -68,6 +68,30 @@ export interface BrowserTeachStopInput {
   save: boolean;
 }
 
+export interface BrowserAnnotatePin {
+  id: string;
+  x: number;
+  y: number;
+  role?: string;
+  name?: string;
+}
+
+export interface BrowserAnnotateRemoveInput {
+  tabId: string;
+  pinId: string;
+}
+
+export interface BrowserAnnotateStopInput {
+  tabId: string;
+  save: boolean;
+}
+
+export interface BrowserAnnotateResult {
+  page: string | null;
+  pins: BrowserAnnotatePin[];
+  image: string | null;
+}
+
 export type BrowserImageMode = "auto" | "always" | "never";
 
 export type BrowserTarget =

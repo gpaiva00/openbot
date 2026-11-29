@@ -52,6 +52,7 @@ import { TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY } from "./attachment-dimensions-v
 import { ATTACHMENT_PREVIEW_CAPABILITY } from "./attachment-preview-v1";
 import { BACKGROUND_PROCESSES_CAPABILITY } from "./background-processes-v1";
 import { BITWARDEN_CONNECTOR_CAPABILITY } from "./bitwarden-connector-v1";
+import { BROWSER_ANNOTATE_CAPABILITY } from "./browser-annotate-v1";
 import { BROWSER_EGRESS_CAPABILITY } from "./browser-egress-v1";
 import { BROWSER_HTTP_SIGN_IN_CAPABILITY } from "./browser-http-sign-in-v1";
 import { TEAM_BROWSER_NAVIGATION_CAPABILITY } from "./browser-navigation-v1";
@@ -365,6 +366,7 @@ export {
   ATTACHMENT_PREVIEW_CAPABILITY,
   BACKGROUND_PROCESSES_CAPABILITY,
   BITWARDEN_CONNECTOR_CAPABILITY,
+  BROWSER_ANNOTATE_CAPABILITY,
   BROWSER_EGRESS_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_PAGE_STATE_CAPABILITY,
@@ -900,6 +902,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [REMOTE_CHAT_CONTENT_CAPABILITY, V10],
   [PLUGIN_CATALOG_CAPABILITY, V10],
   [TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY, V10],
+  [BROWSER_ANNOTATE_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
