@@ -58,6 +58,10 @@ export const messages = {
     "Ta karta przeglądarki jest zajęta. Dokończ w niej inne zadanie, a następnie spróbuj ponownie.",
   "error.backend.browserAnnotateUnavailable": "Nie możesz komentować strony na tej karcie przeglądarki.",
   "error.backend.browserAnnotateUnsupported": "Ten zdalny host nie obsługuje komentarzy na stronie.",
+  "error.backend.pageCommentMissing": "Ten komentarz już nie istnieje.",
+  "error.backend.pageCommentNotDraft": "Tylko komentarz w wersji roboczej może zmienić swój tekst.",
+  "error.backend.pageCommentLimit": "Ta strona ma najwięcej komentarzy, ile może mieć. Usuń jeden, aby dodać kolejny.",
+  "error.backend.pageCommentReplyLimit": "Ten komentarz ma najwięcej odpowiedzi, ile może mieć.",
   "error.backend.browserUserControlUnsupported":
     "Ten zdalny host nie obsługuje przejmowania kontroli nad kartą przeglądarki.",
   "error.backend.browserSignInUnsupported": "Ten zdalny host nie może przyjąć logowania z tego komputera.",

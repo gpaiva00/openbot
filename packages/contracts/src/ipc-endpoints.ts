@@ -518,6 +518,18 @@ import type {
   OnePasswordConnectorStatus,
   OnePasswordHostConnectInput,
 } from "./ipc-onepassword-connector";
+import type {
+  PageComment,
+  PageCommentChange,
+  PageCommentCreateInput,
+  PageCommentListInput,
+  PageCommentListPagesInput,
+  PageCommentPage,
+  PageCommentRemoveInput,
+  PageCommentReplyInput,
+  PageCommentResolveInput,
+  PageCommentUpdateTextInput,
+} from "./ipc-page-comments";
 import type { PasswordManagerConnectInput, PasswordManagerId, PasswordManagerStatus } from "./ipc-password-managers";
 import type { PromptCacheTtl, PromptCacheTtlSetting } from "./ipc-prompt-cache";
 import type {
@@ -970,6 +982,16 @@ export const IPC_ENDPOINTS = {
     performAction: request<BrowserCommentAction, void>()("browser-comment:perform-action"),
     action: event<BrowserCommentAction>()("browser-comment:action"),
     setHeight: request<number, void>()("browser-comment:set-height"),
+  },
+  pageComments: {
+    create: request<PageCommentCreateInput, PageComment>()("page-comments:create"),
+    list: request<PageCommentListInput, PageComment[]>()("page-comments:list"),
+    listPages: request<PageCommentListPagesInput, PageCommentPage[]>()("page-comments:list-pages"),
+    updateText: request<PageCommentUpdateTextInput, PageComment>()("page-comments:update-text"),
+    remove: request<PageCommentRemoveInput, void>()("page-comments:remove"),
+    resolve: request<PageCommentResolveInput, PageComment>()("page-comments:resolve"),
+    reply: request<PageCommentReplyInput, PageComment>()("page-comments:reply"),
+    changed: event<PageCommentChange>()("page-comments:changed"),
   },
   browserDock: {
     publishPresentation: request<BrowserDockPresentation | null, void>()("browser-dock:publish-presentation"),
@@ -2157,6 +2179,7 @@ export const IPC_GROUP_PATHS = {
   dynamicIsland: "dynamicIsland",
   browserDock: "browserDock",
   browserComment: "browserComment",
+  pageComments: "pageComments",
   agentDock: "agentDock",
   computerUse: "computerUse",
   macAutomation: "macAutomation",

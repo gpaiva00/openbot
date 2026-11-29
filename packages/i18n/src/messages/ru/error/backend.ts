@@ -58,6 +58,11 @@ export const messages = {
     "Эта вкладка браузера занята. Завершите в ней другую задачу, затем повторите попытку.",
   "error.backend.browserAnnotateUnavailable": "Вы не можете комментировать страницу в этой вкладке браузера.",
   "error.backend.browserAnnotateUnsupported": "Этот удалённый хост не поддерживает комментарии на странице.",
+  "error.backend.pageCommentMissing": "Этот комментарий больше не существует.",
+  "error.backend.pageCommentNotDraft": "Изменить текст можно только у черновика комментария.",
+  "error.backend.pageCommentLimit":
+    "На этой странице максимальное число комментариев. Удалите один, чтобы добавить ещё.",
+  "error.backend.pageCommentReplyLimit": "У этого комментария максимальное число ответов.",
   "error.backend.browserUserControlUnsupported": "Этот удалённый хост не поддерживает управление вкладкой браузера.",
   "error.backend.browserSignInUnsupported": "Этот удалённый хост не может принять вход с этого компьютера.",
   "error.backend.browserSignInOpenFailed": "OpenBot не удалось открыть окно входа.",

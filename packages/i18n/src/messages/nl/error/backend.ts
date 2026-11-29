@@ -60,6 +60,11 @@ export const messages = {
     "Dit browsertabblad is bezet. Maak de andere taak erin af en probeer het opnieuw.",
   "error.backend.browserAnnotateUnavailable": "Je kunt de pagina in dit browsertabblad niet becommentariëren.",
   "error.backend.browserAnnotateUnsupported": "Deze externe host ondersteunt geen opmerkingen op een pagina.",
+  "error.backend.pageCommentMissing": "Deze opmerking bestaat niet meer.",
+  "error.backend.pageCommentNotDraft": "Alleen een conceptopmerking kan zijn tekst wijzigen.",
+  "error.backend.pageCommentLimit":
+    "Deze pagina heeft het maximum aantal opmerkingen. Verwijder er een om er een toe te voegen.",
+  "error.backend.pageCommentReplyLimit": "Deze opmerking heeft het maximum aantal antwoorden.",
   "error.backend.browserUserControlUnsupported":
     "Deze externe host ondersteunt het overnemen van een browsertabblad niet.",
   "error.backend.browserSignInUnsupported": "Deze externe host kan geen inlog van deze computer overnemen.",

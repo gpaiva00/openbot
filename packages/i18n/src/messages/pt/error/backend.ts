@@ -61,6 +61,10 @@ export const messages = {
     "Esta aba do navegador está ocupada. Termine a outra tarefa nela e tente novamente.",
   "error.backend.browserAnnotateUnavailable": "Você não pode comentar a página nesta aba do navegador.",
   "error.backend.browserAnnotateUnsupported": "Este anfitrião remoto não suporta comentários em uma página.",
+  "error.backend.pageCommentMissing": "Este comentário não existe mais.",
+  "error.backend.pageCommentNotDraft": "Somente um comentário em rascunho pode mudar o texto.",
+  "error.backend.pageCommentLimit": "Esta página tem o máximo de comentários. Remova um para adicionar outro.",
+  "error.backend.pageCommentReplyLimit": "Este comentário tem o máximo de respostas.",
   "error.backend.browserUserControlUnsupported":
     "Este computador anfitrião remoto não oferece suporte para assumir o controle de uma aba do navegador.",
   "error.backend.browserSignInUnsupported": "Este host remoto não pode receber um início de sessão deste computador.",

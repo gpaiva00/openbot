@@ -28,6 +28,7 @@ import type {
   BrowserViewTarget,
   BrowserVisibilityInput,
 } from "@openbot/contracts/ipc";
+import { PAGE_COMMENT_LIMITS, type PageCommentTarget } from "@openbot/contracts/ipc";
 import { isNumber, isString } from "@openbot/contracts/runtime-values";
 import {
   BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
@@ -1722,6 +1723,35 @@ export class BrowserHost {
     const session = this.#annotations.get(tabId);
     if (!session || !sameUserControlHolder(session.holder, holder)) return [];
     return session.pins.map((pin) => ({ ...pin }));
+  }
+
+  annotatePage(tabId: string): { agentId: string; page: string } | null {
+    return this.#annotatePageTarget(tabId);
+  }
+
+  annotatePin(tabId: string, pinId: string, holder: BrowserUserControlHolder): PageCommentTarget | null {
+    const session = this.#annotations.get(tabId);
+    if (!session || !sameUserControlHolder(session.holder, holder)) return null;
+    const pin = session.pins.find((entry) => entry.id === pinId);
+    const target = this.#annotatePageTarget(tabId);
+    if (!target || !pin) return null;
+    return {
+      agentId: target.agentId,
+      page: target.page,
+      x: pin.x,
+      y: pin.y,
+      role: pin.role ?? null,
+      name: pin.name ?? null,
+    };
+  }
+
+  #annotatePageTarget(tabId: string): { agentId: string; page: string } | null {
+    const tab = this.#tabs.get(tabId);
+    if (!tab || tab.closing || tab.secret || tab.privateSession || tab.filledCard || tab.secretShown) return null;
+    if (tab.ownerAgentId === null) return null;
+    const page = annotatePageUrl(tab.engine.scrubText(currentTabUrl(tab)));
+    if (!page || page.length > PAGE_COMMENT_LIMITS.page) return null;
+    return { agentId: tab.ownerAgentId, page };
   }
 
   removeAnnotatePin(tabId: string, pinId: string, holder: BrowserUserControlHolder): BrowserAnnotatePin[] {

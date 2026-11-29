@@ -1,0 +1,79 @@
+import type { PageComment } from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
+import { Effect } from "effect";
+import type { IpcMainInvokeEvent } from "electron";
+import type { BrowserHost } from "../../backend/browser-host";
+import type { PageCommentOperations } from "../../backend/page-comments/page-comment-store";
+import type { AgentFolders } from "../agent-folders";
+import { authorizedHandler, type IpcGroupHandlers } from "./define-ipc-group";
+import {
+  parsePageCommentCreate,
+  parsePageCommentList,
+  parsePageCommentListPages,
+  parsePageCommentRemove,
+  parsePageCommentReply,
+  parsePageCommentResolve,
+  parsePageCommentUpdateText,
+} from "./page-comment-inputs";
+
+export interface PageCommentIpcDependencies {
+  pageComments: PageCommentOperations;
+  browser: Pick<BrowserHost, "annotatePage" | "annotatePin">;
+  agents: Pick<AgentFolders, "requireAgent">;
+  mainRendererIds: () => ReadonlySet<number>;
+}
+
+export function pageCommentIpcHandlers({
+  pageComments,
+  browser,
+  agents,
+  mainRendererIds,
+}: PageCommentIpcDependencies): Pick<IpcGroupHandlers, "pageComments"> {
+  const fromMainRenderer = (event: IpcMainInvokeEvent) => {
+    if (!mainRendererIds().has(event.sender.id))
+      throw new Error("Rejected page comment IPC request outside the main renderer.");
+  };
+
+  async function ownedComment(commentId: string): Promise<PageComment> {
+    const comment = await Effect.runPromise(pageComments.get(commentId));
+    agents.requireAgent(comment.agentId);
+    return comment;
+  }
+
+  return {
+    pageComments: {
+      create: authorizedHandler(fromMainRenderer, parsePageCommentCreate, (_event, input) => {
+        const pin = browser.annotatePin(input.tabId, input.pinId, { kind: "local" });
+        if (!pin) throw new Error(sourceText("error.backend.browserAnnotateUnavailable"));
+        agents.requireAgent(pin.agentId);
+        return Effect.runPromise(pageComments.create(pin, input.text));
+      }),
+      list: authorizedHandler(fromMainRenderer, parsePageCommentList, (_event, input) => {
+        const target = browser.annotatePage(input.tabId);
+        if (!target) return [];
+        agents.requireAgent(target.agentId);
+        return Effect.runPromise(pageComments.list(target.agentId, target.page));
+      }),
+      listPages: authorizedHandler(fromMainRenderer, parsePageCommentListPages, (_event, input) => {
+        agents.requireAgent(input.agentId);
+        return Effect.runPromise(pageComments.listPages(input.agentId));
+      }),
+      updateText: authorizedHandler(fromMainRenderer, parsePageCommentUpdateText, async (_event, input) => {
+        await ownedComment(input.commentId);
+        return Effect.runPromise(pageComments.updateText(input.commentId, input.text));
+      }),
+      remove: authorizedHandler(fromMainRenderer, parsePageCommentRemove, async (_event, input) => {
+        await ownedComment(input.commentId);
+        await Effect.runPromise(pageComments.remove(input.commentId));
+      }),
+      resolve: authorizedHandler(fromMainRenderer, parsePageCommentResolve, async (_event, input) => {
+        await ownedComment(input.commentId);
+        return Effect.runPromise(pageComments.resolve(input.commentId, input.resolved));
+      }),
+      reply: authorizedHandler(fromMainRenderer, parsePageCommentReply, async (_event, input) => {
+        await ownedComment(input.commentId);
+        return Effect.runPromise(pageComments.addReply(input.commentId, "user", input.text));
+      }),
+    },
+  };
+}

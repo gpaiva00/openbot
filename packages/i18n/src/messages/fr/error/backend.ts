@@ -59,6 +59,10 @@ export const messages = {
     "Cet onglet du navigateur est occupé. Terminez l’autre tâche dans cet onglet, puis réessayez.",
   "error.backend.browserAnnotateUnavailable": "Vous ne pouvez pas commenter la page dans cet onglet du navigateur.",
   "error.backend.browserAnnotateUnsupported": "Cet hôte distant ne prend pas en charge les commentaires sur une page.",
+  "error.backend.pageCommentMissing": "Ce commentaire n’existe plus.",
+  "error.backend.pageCommentNotDraft": "Seul un commentaire brouillon peut changer de texte.",
+  "error.backend.pageCommentLimit": "Cette page a le maximum de commentaires. Retirez-en un pour en ajouter un autre.",
+  "error.backend.pageCommentReplyLimit": "Ce commentaire a le maximum de réponses.",
   "error.backend.browserUserControlUnsupported":
     "Cet hôte distant ne permet pas de prendre le contrôle d’un onglet du navigateur.",
   "error.backend.browserSignInUnsupported":

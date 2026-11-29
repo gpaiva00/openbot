@@ -56,6 +56,11 @@ export const messages = {
   "error.backend.browserAnnotateBusy": "Bu tarayıcı sekmesi meşgul. İçindeki diğer görevi bitirip tekrar deneyin.",
   "error.backend.browserAnnotateUnavailable": "Bu tarayıcı sekmesinde sayfaya yorum yapamazsınız.",
   "error.backend.browserAnnotateUnsupported": "Bu uzak ana makine sayfaya yorum yapmayı desteklemiyor.",
+  "error.backend.pageCommentMissing": "Bu yorum artık yok.",
+  "error.backend.pageCommentNotDraft": "Yalnızca taslak bir yorum metnini değiştirebilir.",
+  "error.backend.pageCommentLimit":
+    "Bu sayfada olabilecek en fazla yorum var. Bir tane daha eklemek için birini kaldırın.",
+  "error.backend.pageCommentReplyLimit": "Bu yorumda olabilecek en fazla yanıt var.",
   "error.backend.browserUserControlUnsupported":
     "Bu uzak ana makine bir tarayıcı sekmesinin denetimini almayı desteklemiyor.",
   "error.backend.browserSignInUnsupported": "Bu uzak ana makine bu bilgisayardan oturum açma alamaz.",

@@ -116,6 +116,7 @@ import { messagingIpcHandlers } from "./ipc/messaging-handlers";
 import { nearWalletIpcHandlers } from "./ipc/near-wallet-handlers";
 import { notificationIpcHandlers } from "./ipc/notification-handlers";
 import { onePasswordConnectorIpcHandlers } from "./ipc/onepassword-connector-handlers";
+import { pageCommentIpcHandlers } from "./ipc/page-comment-handlers";
 import { passwordManagersIpcHandlers } from "./ipc/password-managers-handlers";
 import { pluginIpcHandlers } from "./ipc/plugin-handlers";
 import { providerAdminIpcHandlers } from "./ipc/provider-admin-handlers";
@@ -742,6 +743,7 @@ function registerIpcHandlers({
   localSignIn,
   browserDock,
   browserComment,
+  pageComments,
   browserView,
   updater,
   setupFile,
@@ -904,6 +906,15 @@ function registerIpcHandlers({
     }),
     ...browserDockIpcHandlers({ browserDock }),
     ...browserCommentIpcHandlers({ browserComment }),
+    ...pageCommentIpcHandlers({
+      pageComments,
+      browser,
+      agents: agentFolders,
+      mainRendererIds: () => {
+        const window = windowHolder.current;
+        return window && !window.isDestroyed() ? new Set([window.webContents.id]) : new Set<number>();
+      },
+    }),
     ...computerUseIpcHandlers({
       cuaDriver,
       openExternal: (url) => shell.openExternal(url),

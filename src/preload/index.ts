@@ -346,6 +346,12 @@ import {
   decodeWhatsAppOverviewReply,
 } from "./messaging-decoding";
 import {
+  decodePageComment,
+  decodePageCommentChange,
+  decodePageCommentList,
+  decodePageCommentPages,
+} from "./page-comment-decoding";
+import {
   decodePasswordManagerChange,
   decodePasswordManagerResponse,
   decodePasswordManagerResponses,
@@ -874,6 +880,16 @@ const openbotApi: OpenBotDesktopApi = {
     performAction: decodeVoid,
     action: decodeBrowserCommentAction,
     setHeight: decodeVoid,
+  }),
+  pageComments: bridgeGroup(IPC_ENDPOINTS.pageComments, {
+    create: decodePageComment,
+    list: decodePageCommentList,
+    listPages: decodePageCommentPages,
+    updateText: decodePageComment,
+    remove: decodeVoid,
+    resolve: decodePageComment,
+    reply: decodePageComment,
+    changed: decodePageCommentChange,
   }),
   browserDock: bridgeGroup(IPC_ENDPOINTS.browserDock, {
     publishPresentation: decodeVoid,

@@ -360,6 +360,23 @@ chat. The routes are `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}
 `stopAnnotate` mirror them. `bun scripts/browser-user-control-e2e.ts` covers the comments, and
 `bun run test:team-api-routes` covers the routes.
 
+A comment becomes a saved row when the person adds a note to a live pin (`PageComment`, tables
+`page_comments` and `page_comment_replies`, `PageCommentStore` in
+`src/backend/page-comments/page-comment-store.ts`). The row keeps the agent, the page (origin and
+path, no credentials, query or hash), the pin point and the role and name of its element, the note,
+and its state: `draft` until a chat message sends it, then `sent` with that message, and `resolved`
+when a person marks it. `markSent` changes the drafts of the named agent only. A reply is from the
+agent or from the person. The local IPC group `pageComments` creates a comment from the target that
+`BrowserHost.annotatePin` gives. `BrowserHost.annotatePage` gives the agent and the page that the tab
+shows whether the mode is on or off, so the person sees the saved comments and their count then too;
+it refuses a secret tab, a private tab, a filled card, a shown secret, a tab without an owner agent, a
+page that is not http(s), and a page address longer than 2,048 characters. `annotatePin` reads the
+same target and keeps its check of the holder of the mode. The renderer never supplies the page, the
+agent or the point. The store holds at most 200 comments for one agent and page and 50 replies for one
+comment, and it tells the main renderer the agent and the page of each change. A deleted agent
+deletes its comments and their replies. The rows stay on this computer; no Team API route reads
+them.
+
 When the first read of a snapshot finds a loading marker that a person can see (`aria-busy="true"`,
 or a class that contains `skeleton` or `shimmer`), the snapshot waits in the page until the markers
 go and the DOM is unchanged for 150 ms, for up to 2 seconds, and reads again (`browser-settle.ts`).

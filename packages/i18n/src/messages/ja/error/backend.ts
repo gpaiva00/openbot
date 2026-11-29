@@ -58,6 +58,10 @@ export const messages = {
     "このブラウザーのタブは使用中です。中の他の作業を終えてからもう一度お試しください。",
   "error.backend.browserAnnotateUnavailable": "このブラウザーのタブではページにコメントできません。",
   "error.backend.browserAnnotateUnsupported": "このリモートホストは、ページへのコメントに対応していません。",
+  "error.backend.pageCommentMissing": "このコメントはもうありません。",
+  "error.backend.pageCommentNotDraft": "テキストを変更できるのは下書きのコメントだけです。",
+  "error.backend.pageCommentLimit": "このページはコメントの上限に達しています。追加するには1つ削除してください。",
+  "error.backend.pageCommentReplyLimit": "このコメントは返信の上限に達しています。",
   "error.backend.browserUserControlUnsupported":
     "このリモートホストは、ブラウザーのタブの操作の引き継ぎに対応していません。",
   "error.backend.browserSignInUnsupported": "このリモートホストはこのコンピューターからのサインインを受け取れません。",

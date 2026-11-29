@@ -108,6 +108,7 @@ import { telegramDriver } from "../backend/messaging/telegram/telegram-driver";
 import { whatsAppDriver } from "../backend/messaging/whatsapp/whatsapp-driver";
 import { WhatsAppRuntime } from "../backend/messaging/whatsapp/whatsapp-runtime";
 import { OpenBotDatabase } from "../backend/openbot-database";
+import { PageCommentStore } from "../backend/page-comments/page-comment-store";
 import { PASSWORD_MANAGER_BRANDS } from "../backend/password-vault";
 import { passwordVaultRouter } from "../backend/password-vault-router";
 import { perfTime } from "../backend/perf-probe-hooks";
@@ -630,6 +631,7 @@ const TEARDOWN_ORDER = {
   localSignIn: 41,
   browserDock: 42,
   browserComment: 43,
+  pageComments: 44,
   browserView: 45,
   providerDetection: 48,
   providerRuntimes: 50,
@@ -737,6 +739,7 @@ export interface ApplicationServices {
   localSignIn: LocalSignInWindows;
   browserDock: BrowserDockOverlay;
   browserComment: BrowserCommentOverlay;
+  pageComments: PageCommentStore;
   browserView: BrowserViewClient;
   updater: UpdateService;
   describeRestartReadiness: () => RestartReadiness;
@@ -1578,6 +1581,11 @@ export async function createApplicationServices({
     browserDock.destroy();
   });
   teardown.push(TEARDOWN_ORDER.browserComment, "the browser comment card", () => browserComment.destroy());
+  const pageComments = new PageCommentStore({ database: store.database });
+  const stopPageCommentChanged = pageComments.onChanged((agentId, page) =>
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.pageComments.changed, { agentId, page }),
+  );
+  teardown.push(TEARDOWN_ORDER.pageComments, "the page comments", stopPageCommentChanged);
   browser.onChanged((tabs, activeTabId) => forwardBrowserDisplayState(LOCAL_SERVER_ID, { tabs, activeTabId }));
   const setupFile = join(app.getPath("userData"), SETUP_FILE);
   const analyticsPreferenceFile = join(app.getPath("userData"), ANALYTICS_PREFERENCE_FILE);
@@ -4671,6 +4679,7 @@ export async function createApplicationServices({
     localSignIn,
     browserDock,
     browserComment,
+    pageComments,
     browserView,
     updater,
     setupFile,
