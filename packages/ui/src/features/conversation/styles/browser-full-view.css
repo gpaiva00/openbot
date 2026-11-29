@@ -134,6 +134,81 @@ body[data-browser-full-view] .app-frame {
   fill: currentColor;
 }
 
+.browser-annotate-bar {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  padding-block: var(--openbot-space-2);
+  padding-inline: var(--openbot-space-3) var(--openbot-space-2);
+  border-top: 1px solid var(--openbot-border);
+  color: var(--openbot-text-primary);
+  font-size: var(--openbot-text-sm);
+}
+
+.browser-annotate-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--openbot-space-2);
+}
+
+.browser-annotate-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.browser-annotate-limit {
+  flex: none;
+  color: var(--openbot-text-muted);
+}
+
+.browser-annotate-list {
+  display: flex;
+  max-height: 30vh;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--openbot-space-1);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browser-annotate-pin {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  gap: var(--openbot-space-2);
+  grid-template-columns: auto minmax(0, 10rem) minmax(0, 1fr) auto;
+}
+
+.browser-annotate-number {
+  min-width: 1.5em;
+  color: var(--openbot-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.browser-annotate-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-annotate-note {
+  min-width: 0;
+}
+
+.browser-annotate-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--openbot-space-2);
+}
+
 .browser-full-surface {
   position: relative;
   min-height: 0;

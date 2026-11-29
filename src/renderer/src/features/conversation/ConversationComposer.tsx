@@ -158,6 +158,8 @@ export function ConversationComposer() {
     sideThreadOpen,
     canTeachBrowserTask,
     openBrowserTeach,
+    canAnnotateBrowserPage,
+    openBrowserAnnotate,
   } = useConversationViewScope();
   const { t, format, errorMessage, sourceText: localizeSourceText } = useText();
   const voicePhase = () => (voiceThreadKey() === undefined ? sharedVoicePhase() : "idle");
@@ -171,6 +173,7 @@ export function ConversationComposer() {
   const [skillPickerRequest, setSkillPickerRequest] = createSignal(0);
   const pickSkill = () => (channel ? undefined : () => setSkillPickerRequest((current) => current + 1));
   const teachTask = () => (channel || !canTeachBrowserTask() ? undefined : () => void openBrowserTeach());
+  const annotatePage = () => (channel || !canAnnotateBrowserPage() ? undefined : () => void openBrowserAnnotate());
   const askSideQuestion = () => {
     if (channel || !sideQuestionAvailable()) return undefined;
     return () => {
@@ -906,6 +909,7 @@ export function ConversationComposer() {
               onAttach={openAttachmentPicker}
               onPickSkill={pickSkill()}
               onTeach={teachTask()}
+              onAnnotate={annotatePage()}
               onSideQuestion={askSideQuestion()}
               onVoice={openVoiceConversation()}
               newChat={newChatMenuItem()}

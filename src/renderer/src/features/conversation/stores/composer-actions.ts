@@ -987,16 +987,20 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return sendCardMessage(body, target);
   }
 
-  async function sendCardFile(body: string, file: File): Promise<boolean> {
+  async function sendCardFiles(body: string, files: readonly File[]): Promise<boolean> {
     const target = deps.currentTarget();
     if (!target || deps.submitting() || !deps.agentReady()) return false;
     const runtime = conversationRuntime(deps.props);
     const attachments = await importPastedFiles(
-      [file],
+      files,
       () => 0,
       (data) => runtime.agent.importAttachmentData(data, target.serverId),
     ).catch(() => []);
-    if (attachments.length === 0) return false;
+    if (attachments.length !== files.length) {
+      for (const attachment of attachments)
+        void runtime.agent.discardDraftAttachment(attachment.id, target.serverId).catch(() => undefined);
+      return false;
+    }
     queueSend(target, { text: body, attachments, replyToMessageId: null }, body);
     return true;
   }
@@ -1020,7 +1024,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     sendSelectionInstruction,
     sendCardMessage,
     sendCardReplyNow,
-    sendCardFile,
+    sendCardFiles,
     retryPendingSend,
     editPendingSend,
     dismissPendingSend,

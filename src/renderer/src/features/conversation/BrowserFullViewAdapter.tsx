@@ -1,3 +1,4 @@
+import { toast } from "@openbot/ui";
 import BrowserFullView from "@openbot/ui/features/browser/BrowserFullView";
 import BrowserLocalSignInDialog from "@openbot/ui/features/browser/BrowserLocalSignInDialog";
 import type { BrowserPageMenu } from "@openbot/ui/features/browser/browser-page-cover";
@@ -6,6 +7,7 @@ import { createMemo, onCleanup, Show } from "solid-js";
 import { browserSessionHistory, canReopenBrowserTab } from "../browser/browser-tab-session";
 import { serverSupportsCapability } from "../servers/server-capabilities";
 import { BrowserDockAdapter } from "./BrowserDockAdapter";
+import { browserAnnotateFiles, browserAnnotateText } from "./browser-annotate-message";
 import { createBrowserFullViewControls } from "./browser-full-view-controls";
 import { browserTeachFile, browserTeachSteps } from "./browser-teach-message";
 import { conversationPort } from "./conversation-port";
@@ -41,7 +43,15 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     closeBrowserTeach,
     startBrowserTeach,
     stopBrowserTeach,
-    sendCardFile,
+    browserAnnotate,
+    canAnnotateBrowserPage,
+    openBrowserAnnotate,
+    closeBrowserAnnotate,
+    startBrowserAnnotate,
+    stopBrowserAnnotate,
+    setBrowserAnnotateNote,
+    removeBrowserAnnotatePin,
+    sendCardFiles,
     addPageText,
   } = useConversationViewScope();
   const { t } = useText();
@@ -52,7 +62,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     const steps = await stopBrowserTeach(true);
     if (!steps) return;
     const message = t("browser.teach.message");
-    if (await sendCardFile(message, browserTeachFile(t, steps))) return;
+    if (await sendCardFiles(message, [browserTeachFile(t, steps)])) return;
     addPageText(`${message}\n\n${browserTeachSteps(t, steps)}`);
   }
   const teach = createMemo(() => {
@@ -66,6 +76,44 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       onStart: () => void startBrowserTeach(),
       onSave: () => void saveTeach(),
       onClose: () => (current.phase === "recording" ? void stopBrowserTeach(false) : closeBrowserTeach()),
+    };
+  });
+
+  function hasAnnotateNote(notes: Record<string, string>) {
+    return Object.values(notes).some((note) => note.trim().length > 0);
+  }
+  async function saveAnnotate() {
+    const current = browserAnnotate();
+    if (!current) return;
+    if (!hasAnnotateNote(current.notes)) {
+      toast(t("browser.annotate.emptyNotes"));
+      return;
+    }
+    const capture = await stopBrowserAnnotate(true);
+    if (!capture) return;
+    if (!hasAnnotateNote(capture.notes)) {
+      toast(t("browser.annotate.emptyNotes"));
+      return;
+    }
+    const message = t("browser.annotate.message");
+    if (await sendCardFiles(message, browserAnnotateFiles(t, capture.result, capture.notes))) return;
+    addPageText(`${message}\n\n${browserAnnotateText(t, capture.result, capture.notes)}`);
+  }
+  const annotate = createMemo(() => {
+    const current = browserAnnotate();
+    const name = props.agent?.name;
+    if (!current || name === undefined) return undefined;
+    return {
+      agentName: name,
+      active: current.phase === "annotating",
+      pending: current.pending,
+      pins: current.pins,
+      notes: current.notes,
+      onStart: () => void startBrowserAnnotate(),
+      onNote: (pinId: string, note: string) => setBrowserAnnotateNote(pinId, note),
+      onRemove: (pinId: string) => void removeBrowserAnnotatePin(pinId),
+      onSend: () => void saveAnnotate(),
+      onClose: () => (current.phase === "annotating" ? void stopBrowserAnnotate(false) : closeBrowserAnnotate()),
     };
   });
 
@@ -101,6 +149,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       onReopenTab={controls.reopenTab}
       onReload={(tabId) => void reloadBrowserTab(tabId)}
       onStop={(tabId) => void stopBrowserTab(tabId)}
+      onAnnotate={canAnnotateBrowserPage() ? () => void openBrowserAnnotate() : undefined}
       onNavigate={(tabId, direction) => void navigateBrowserTab(tabId, direction)}
       onOpenAddress={(url, tabId) => void openBrowserAddress(url, tabId === undefined)}
       canEnterPip={browserCanDetach()}
@@ -124,6 +173,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
           : undefined
       }
       teach={full() ? teach() : undefined}
+      annotate={full() ? annotate() : undefined}
       dock={
         <Show when={full()}>
           <BrowserDockAdapter tab={activeBrowserTab()} overlay={!props.runtime && props.server?.kind === "local"} />

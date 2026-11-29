@@ -57,6 +57,13 @@ export function BrowserPageMenu(props: { view: BrowserFullViewProps; narrow: boo
             </Show>
             <DropdownMenu.Separator />
           </Show>
+          <Show when={props.view.onAnnotate}>
+            {(annotate) => (
+              <DropdownMenu.Item disabled={!tab()} onSelect={() => annotate()()}>
+                {t("browser.annotate.menu")}
+              </DropdownMenu.Item>
+            )}
+          </Show>
           <DropdownMenu.Item onSelect={props.onNewTab}>
             {t("browser.newTab")}
             <BrowserShortcutHint view={props.view} name="newTab" />

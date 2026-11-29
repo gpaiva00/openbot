@@ -301,7 +301,7 @@ time on a button that saves the recording, a discard button, and a frame around 
 holder that started the recording can end it, and it gets the steps only with `save`. The recording
 also ends, with no steps, when the control of the tab ends. On Save the client sends a short
 user message that asks for a skill and a plain answer, with the numbered steps in an attached text
-file `recorded-task.txt` (`browser-teach-message.ts`, `sendCardFile`), and closes the full view so that
+file `recorded-task.txt` (`browser-teach-message.ts`, `sendCardFiles`), and closes the full view so that
 the chat shows. The request is in the message, not in the file: an agent does not obey a file. A
 recording with no step after its first page sends nothing and shows a toast. When the chat cannot
 send, the steps go to the draft as text. The host stores no step. The

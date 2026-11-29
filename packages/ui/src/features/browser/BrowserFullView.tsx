@@ -4,6 +4,7 @@ import { useText } from "@openbot/ui/text";
 import { clamp, holdFlag } from "@openbot/ui/utils";
 import { createEffect, createMemo, createSignal, flush, onCleanup, onSettled, Show } from "solid-js";
 import { BrowserAddressRow } from "./BrowserAddressRow";
+import { BrowserAnnotateBar } from "./BrowserAnnotateBar";
 import { BrowserHttpSignInPopover } from "./BrowserHttpSignInPopover";
 import BrowserLiveView, { browserPageSite } from "./BrowserLiveView";
 import { BrowserTabStrip } from "./BrowserTabStrip";
@@ -328,6 +329,22 @@ export default function BrowserFullView(props: BrowserFullViewProps) {
               />
             )}
           </Show>
+          <Show when={props.annotate}>
+            {(annotate) => (
+              <BrowserAnnotateBar
+                agentName={annotate().agentName}
+                active={annotate().active}
+                pending={annotate().pending}
+                pins={annotate().pins}
+                notes={annotate().notes}
+                onStart={() => annotate().onStart()}
+                onNote={(pinId, note) => annotate().onNote(pinId, note)}
+                onRemove={(pinId) => annotate().onRemove(pinId)}
+                onSend={() => annotate().onSend()}
+                onClose={() => annotate().onClose()}
+              />
+            )}
+          </Show>
           <div
             class="browser-surface browser-full-surface"
             data-live={live() ? "" : undefined}
@@ -346,7 +363,7 @@ export default function BrowserFullView(props: BrowserFullViewProps) {
                 />
               )}
             </Show>
-            <Show when={props.open && props.tabs.length > 0 && !props.teach}>{props.dock}</Show>
+            <Show when={props.open && props.tabs.length > 0 && !props.teach && !props.annotate}>{props.dock}</Show>
             <Show when={props.tabs.length === 0}>
               <div class="browser-empty-state">
                 <strong>{t("browser.empty.title")}</strong>

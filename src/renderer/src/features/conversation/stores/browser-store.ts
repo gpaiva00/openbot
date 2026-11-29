@@ -1,10 +1,18 @@
-import type { BrowserPreview, BrowserTab, BrowserTeachStep } from "@openbot/contracts/ipc";
+import type {
+  BrowserAnnotatePin,
+  BrowserAnnotateResult,
+  BrowserPreview,
+  BrowserTab,
+  BrowserTeachStep,
+} from "@openbot/contracts/ipc";
+import { BROWSER_ANNOTATE_CAPABILITY } from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import { BROWSER_TEACH_CAPABILITY } from "@openbot/contracts/team-protocol/browser-teach-v1";
 import { BROWSER_USER_CONTROL_CAPABILITY } from "@openbot/contracts/team-protocol/browser-user-control-v1";
 import { TEAM_BROWSER_NAVIGATION_CAPABILITY } from "@openbot/contracts/team-protocol/current";
 import { classifyFailure } from "@openbot/telemetry";
 import { toast } from "@openbot/ui";
 import type { AgentProfile } from "@openbot/ui/data";
+import { BROWSER_ANNOTATE_NOTE_MAX_CHARACTERS } from "@openbot/ui/features/browser/browser-full-view-types";
 import { BROWSER_NEW_TAB_URL, browserAddressUrl } from "@openbot/ui/features/browser/browser-suggestions";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
@@ -45,6 +53,13 @@ export interface LocalSignIn {
   error?: string | undefined;
 }
 
+export interface BrowserAnnotateView {
+  phase: "ready" | "annotating";
+  pending: boolean;
+  pins: readonly BrowserAnnotatePin[];
+  notes: Record<string, string>;
+}
+
 function webHost(url: string | undefined): string | null {
   if (!url || !/^https?:\/\//iu.test(url)) return null;
   try {
@@ -66,6 +81,49 @@ function isLoopbackOAuthPage(url: string): boolean {
   if (!URL.canParse(url)) return false;
   const redirect = new URL(url).searchParams.get("redirect_uri");
   return redirect !== null && returnsToBrowserComputer(redirect);
+}
+
+const BROWSER_ANNOTATE_POLL_INTERVAL_MS = 500;
+
+function annotatePageShown(url: string | undefined): boolean {
+  if (!url || !URL.canParse(url)) return false;
+  const { protocol, hostname } = new URL(url);
+  return (protocol === "http:" || protocol === "https:") && hostname.length > 0;
+}
+
+function sameAnnotatePin(previous: BrowserAnnotatePin, next: BrowserAnnotatePin): boolean {
+  return (
+    previous.id === next.id &&
+    previous.x === next.x &&
+    previous.y === next.y &&
+    previous.role === next.role &&
+    previous.name === next.name
+  );
+}
+
+function mergeAnnotatePins(
+  current: readonly BrowserAnnotatePin[],
+  next: readonly BrowserAnnotatePin[],
+): readonly BrowserAnnotatePin[] {
+  const merged = next.map((pin) => current.find((entry) => sameAnnotatePin(entry, pin)) ?? pin);
+  return merged.length === current.length && merged.every((pin, index) => pin === current[index]) ? current : merged;
+}
+
+function notesForAnnotatePins(
+  pins: readonly BrowserAnnotatePin[],
+  notes: Record<string, string>,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const pin of pins) {
+    const note = notes[pin.id];
+    if (note !== undefined) next[pin.id] = note;
+  }
+  return next;
+}
+
+function sameAnnotateNotes(previous: Record<string, string>, next: Record<string, string>): boolean {
+  const keys = Object.keys(previous);
+  return keys.length === Object.keys(next).length && keys.every((key) => previous[key] === next[key]);
 }
 
 function canonicalBrowserUrl(url: string): string {
@@ -807,7 +865,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
     serverSupportsCapability(deps.props.server, BROWSER_USER_CONTROL_CAPABILITY);
 
   async function openBrowserTeach() {
-    if (!canTeachBrowserTask() || teach()) return;
+    if (!canTeachBrowserTask() || teach() || annotate()) return;
     const tab = activeBrowserTab() ?? (await openBrowserAddress(BROWSER_NEW_TAB_URL, true));
     if (!tab || closingBrowserTabIds.has(tab.id)) return;
     deps.panels.reattachBrowserWindow();
@@ -866,6 +924,201 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
     }
   }
 
+  type BrowserAnnotateState =
+    | { phase: "ready"; pending: boolean }
+    | {
+        phase: "annotating";
+        tabId: string;
+        agentId: string | undefined;
+        controlled: boolean;
+        pending: boolean;
+        pins: readonly BrowserAnnotatePin[];
+        notes: Record<string, string>;
+      };
+  const [annotate, setAnnotate] = createSignal<BrowserAnnotateState | null>(null);
+  let annotatePinRequest = 0;
+  const annotateTabId = createMemo(() => {
+    const current = annotate();
+    return current?.phase === "annotating" ? current.tabId : null;
+  });
+  const annotatePhase = createMemo(() => annotate()?.phase ?? null);
+  const annotateControlled = createMemo(() => {
+    const tabId = annotateTabId();
+    return tabId !== null && allBrowserTabs().some((tab) => tab.id === tabId && tab.userControl);
+  });
+  const annotateMoved = createMemo(() => {
+    const current = annotate();
+    return current?.phase === "annotating" && deps.props.agent?.id !== current.agentId;
+  });
+  createEffect(
+    () => ({
+      phase: annotatePhase(),
+      controlled: annotateControlled(),
+      moved: annotateMoved(),
+      open: browserExpandedOpen(),
+    }),
+    (state) => {
+      const current = untrack(annotate);
+      if (!current) return;
+      if (current.phase === "ready") {
+        if (!state.open) setAnnotate(null);
+        return;
+      }
+      if (state.moved) {
+        takenBrowserTabIds.delete(current.tabId);
+        setAnnotate(null);
+        void conversationRuntime(deps.props)
+          .browser.stopAnnotate({ tabId: current.tabId, save: false })
+          .catch(() => undefined);
+        return;
+      }
+      if (state.controlled && !current.controlled) setAnnotate({ ...current, controlled: true });
+      else if (!state.controlled && current.controlled) setAnnotate(null);
+    },
+  );
+  createEffect(annotateTabId, (tabId) => {
+    if (!tabId) return undefined;
+    const browser = conversationRuntime(deps.props).browser;
+    let busy = false;
+    let stopped = false;
+    const read = () => {
+      if (busy || stopped) return;
+      busy = true;
+      const request = ++annotatePinRequest;
+      void browser
+        .listAnnotatePins(tabId)
+        .then((pins) => {
+          if (!stopped && request === annotatePinRequest) applyAnnotatePins(tabId, pins);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+        });
+    };
+    read();
+    const timer = window.setInterval(read, BROWSER_ANNOTATE_POLL_INTERVAL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  });
+  function applyAnnotatePins(tabId: string, pins: readonly BrowserAnnotatePin[]) {
+    setAnnotate((current) => {
+      if (current?.phase !== "annotating" || current.tabId !== tabId) return current;
+      const merged = mergeAnnotatePins(current.pins, pins);
+      const notes = notesForAnnotatePins(merged, current.notes);
+      if (merged === current.pins && sameAnnotateNotes(notes, current.notes)) return current;
+      return { ...current, pins: merged, notes };
+    });
+  }
+  const browserAnnotate = (): BrowserAnnotateView | null => {
+    const current = annotate();
+    if (!current) return null;
+    return current.phase === "ready"
+      ? { phase: current.phase, pending: current.pending, pins: [], notes: {} }
+      : { phase: current.phase, pending: current.pending, pins: current.pins, notes: current.notes };
+  };
+  const canAnnotateBrowserPage = () =>
+    browserInteractionAvailable() &&
+    Boolean(deps.props.agent) &&
+    serverSupportsCapability(deps.props.server, BROWSER_ANNOTATE_CAPABILITY) &&
+    serverSupportsCapability(deps.props.server, BROWSER_USER_CONTROL_CAPABILITY);
+
+  async function openBrowserAnnotate() {
+    if (!canAnnotateBrowserPage() || teach()) return;
+    if (annotate()) {
+      deps.panels.reattachBrowserWindow();
+      return;
+    }
+    const tab = activeBrowserTab() ?? (await openBrowserAddress(BROWSER_NEW_TAB_URL, true));
+    if (!tab || closingBrowserTabIds.has(tab.id)) return;
+    deps.panels.reattachBrowserWindow();
+    setAnnotate({ phase: "ready", pending: false });
+    if (annotatePageShown(tab.url)) await startBrowserAnnotate(tab.id);
+  }
+
+  function closeBrowserAnnotate() {
+    if (annotate()?.phase === "ready") setAnnotate(null);
+  }
+
+  async function startBrowserAnnotate(tabId = activeBrowserTab()?.id) {
+    const current = annotate();
+    if (!tabId || current?.phase !== "ready" || current.pending) return;
+    const agentId = deps.props.agent?.id;
+    const target = agentId ? { agentId, serverId: deps.props.server?.id ?? "local" } : undefined;
+    setAnnotate({ phase: "ready", pending: true });
+    try {
+      await conversationRuntime(deps.props).browser.startAnnotate(tabId);
+      takenBrowserTabIds.add(tabId);
+      annotatePinRequest += 1;
+      setAnnotate({
+        phase: "annotating",
+        tabId,
+        agentId,
+        controlled: false,
+        pending: false,
+        pins: [],
+        notes: {},
+      });
+    } catch (error) {
+      setAnnotate({ phase: "ready", pending: false });
+      const text = currentText();
+      deps.setComposerError(text.errorMessage(error, text.t("browser.error.annotateStart")), target, error);
+    }
+  }
+
+  function setBrowserAnnotateNote(pinId: string, text: string) {
+    setAnnotate((current) => {
+      if (current?.phase !== "annotating" || !current.pins.some((pin) => pin.id === pinId)) return current;
+      const note = text.slice(0, BROWSER_ANNOTATE_NOTE_MAX_CHARACTERS);
+      if ((current.notes[pinId] ?? "") === note) return current;
+      return { ...current, notes: { ...current.notes, [pinId]: note } };
+    });
+  }
+
+  async function removeBrowserAnnotatePin(pinId: string) {
+    const current = annotate();
+    if (current?.phase !== "annotating" || current.pending) return;
+    const { tabId } = current;
+    const agentId = deps.props.agent?.id;
+    const target = agentId ? { agentId, serverId: deps.props.server?.id ?? "local" } : undefined;
+    const request = ++annotatePinRequest;
+    try {
+      const pins = await conversationRuntime(deps.props).browser.removeAnnotatePin({ tabId, pinId });
+      if (request === annotatePinRequest) applyAnnotatePins(tabId, pins);
+    } catch (error) {
+      deps.setComposerError(currentText().t("browser.error.annotateRemove"), target, error);
+    }
+  }
+
+  async function stopBrowserAnnotate(
+    save: boolean,
+  ): Promise<{ result: BrowserAnnotateResult; notes: Record<string, string> } | undefined> {
+    const current = annotate();
+    if (current?.phase !== "annotating" || current.pending) return undefined;
+    const { tabId, notes } = current;
+    const agentId = deps.props.agent?.id;
+    const target = agentId ? { agentId, serverId: deps.props.server?.id ?? "local" } : undefined;
+    setAnnotate({ ...current, pending: true });
+    try {
+      const result = await conversationRuntime(deps.props).browser.stopAnnotate({ tabId, save });
+      takenBrowserTabIds.delete(tabId);
+      annotatePinRequest += 1;
+      setAnnotate(null);
+      if (!save) return undefined;
+      deps.panels.setActiveRightPanel("none");
+      if (result.pins.length === 0) {
+        toast(currentText().t("browser.annotate.emptyPins"));
+        return undefined;
+      }
+      return { result, notes: notesForAnnotatePins(result.pins, notes) };
+    } catch (error) {
+      setAnnotate((state) => (state?.phase === "annotating" ? { ...state, pending: false } : state));
+      deps.setComposerError(currentText().t("browser.error.annotateStop"), target, error);
+      return undefined;
+    }
+  }
+
   return {
     browserTeach,
     canTeachBrowserTask,
@@ -873,6 +1126,14 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
     closeBrowserTeach,
     startBrowserTeach,
     stopBrowserTeach,
+    browserAnnotate,
+    canAnnotateBrowserPage,
+    openBrowserAnnotate,
+    closeBrowserAnnotate,
+    startBrowserAnnotate,
+    stopBrowserAnnotate,
+    setBrowserAnnotateNote,
+    removeBrowserAnnotatePin,
     browserInteractionAvailable,
     browserSidebarOpen,
     browserExpandedOpen,

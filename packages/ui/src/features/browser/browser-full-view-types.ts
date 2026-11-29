@@ -17,6 +17,27 @@ export interface BrowserTeachBarProps {
   onClose: () => void;
 }
 
+export const BROWSER_ANNOTATE_NOTE_MAX_CHARACTERS = 2_000;
+
+export interface BrowserAnnotatePinView {
+  id: string;
+  role?: string | undefined;
+  name?: string | undefined;
+}
+
+export interface BrowserAnnotateBarProps {
+  agentName: string;
+  active: boolean;
+  pending: boolean;
+  pins: readonly BrowserAnnotatePinView[];
+  notes: Readonly<Record<string, string>>;
+  onStart: () => void;
+  onNote: (pinId: string, note: string) => void;
+  onRemove: (pinId: string) => void;
+  onSend: () => void;
+  onClose: () => void;
+}
+
 export interface BrowserFullViewProps {
   open: boolean;
   pane?: boolean | undefined;
@@ -38,6 +59,7 @@ export interface BrowserFullViewProps {
   onReopenTab: () => void;
   onReload: (tabId: string) => void;
   onStop: (tabId: string) => void;
+  onAnnotate?: (() => void) | undefined;
   onNavigate: (tabId: string, direction: "back" | "forward") => void;
   onOpenAddress: (url: string, tabId: string | undefined) => void;
   onSurface: (element: HTMLDivElement | undefined) => void;
@@ -56,6 +78,7 @@ export interface BrowserFullViewProps {
   macWindowControls?: boolean;
   shortcuts?: BrowserShortcutPlatform | undefined;
   teach?: BrowserTeachBarProps | undefined;
+  annotate?: BrowserAnnotateBarProps | undefined;
   dock?: JSX.Element;
   dialogs?: JSX.Element;
 }

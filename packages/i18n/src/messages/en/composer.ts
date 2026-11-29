@@ -97,6 +97,7 @@ export const messages = defineMessages("composer", {
   "composer.add.label": "Add to prompt",
   "composer.add.files": "Attach files",
   "composer.add.teach": "Teach a task",
+  "composer.add.annotate": "Comment on page",
   "composer.add.skill": "Use a skill",
   "composer.upload.cancel": "Cancel upload",
   "composer.upload.uploading": "Uploading {name}",
