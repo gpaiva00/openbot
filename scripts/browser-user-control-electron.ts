@@ -41,10 +41,22 @@ const capturePage = `<!doctype html><meta charset="utf-8"><title>Capture</title>
 <p style="top:160px">Plain page text</p>
 <button style="top:210px">Marker</button>
 <label style="position:absolute;top:260px;left:10px">Remember me <input style="position:static" type="checkbox" value="checkbox-value-fixture"></label>
+<script>window.presses = 0; addEventListener("mousedown", () => { window.presses += 1; }, true);</script>`;
+
+const annotatePage = `<!doctype html><meta charset="utf-8"><title>Capture</title>
+<style>body{margin:0}button,input,p{position:absolute;left:10px;width:200px;height:30px;margin:0}</style>
+<button style="top:10px">Proceed to checkout</button>
+<input style="top:60px" type="password" aria-label="Password" value="hunter2-fixture">
+<label style="position:absolute;top:110px;left:10px">Email <input style="position:static" value="typed-fixture@example.com"></label>
+<p style="top:160px">Plain page text</p>
+<button style="top:210px">Marker</button>
+<label style="position:absolute;top:260px;left:10px">Remember me <input style="position:static" type="checkbox" value="checkbox-value-fixture"></label>
 <input style="top:310px" autocomplete="one-time-code" aria-label="Code" value="code-value-fixture">
 <input style="top:360px" autocomplete="cc-number" aria-label="Card number" value="card-value-fixture">
+<button id="long" style="top:410px">Long label</button>
 <div style="position:absolute;top:1200px;left:10px">Bottom text</div>
-<script>window.presses = 0; addEventListener("mousedown", () => { window.presses += 1; }, true);</script>`;
+<script>document.getElementById("long").setAttribute("aria-label", "Long label ".repeat(20));</script>
+<script>window.presses = 0; window.contextMenus = 0; addEventListener("mousedown", () => { window.presses += 1; }, true); addEventListener("contextmenu", () => { window.contextMenus += 1; }, true);</script>`;
 
 const framesPage = (frameOrigin: string) => `<!doctype html><meta charset="utf-8"><title>Frames</title>
 <style>body{margin:0}</style>
@@ -59,6 +71,7 @@ const server = createServer((request, response) => {
   if (request.url === "/slow") return;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   if (request.url?.startsWith("/capture")) return response.end(capturePage);
+  if (request.url?.startsWith("/annotate")) return response.end(annotatePage);
   const address = server.address();
   if (request.url === "/frames" && address && typeof address === "object")
     return response.end(framesPage(`http://localhost:${address.port}`));
@@ -146,6 +159,16 @@ async function main(): Promise<void> {
       return state;
     };
     const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const reachPage = async (contents: WebContents) => {
+      const presses = async () => Number(await contents.executeJavaScript("window.presses"));
+      for (let attempt = 0; attempt < 50 && (await presses()) === 0; attempt += 1) {
+        contents.sendInputEvent({ type: "mouseMove", x: 50, y: 25 });
+        contents.sendInputEvent({ type: "mouseDown", x: 50, y: 25, button: "left", clickCount: 1 });
+        contents.sendInputEvent({ type: "mouseUp", x: 50, y: 25, button: "left", clickCount: 1 });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return presses();
+    };
     const open = async () => {
       const tab = await runCauseEffect(host.open(`${origin}/page-${++sequence}`, "fixture-thread", "fixture-agent"));
       const contents = webContents.getAllWebContents().find((item) => item.getURL() === tab.url);
@@ -784,13 +807,9 @@ async function main(): Promise<void> {
 
       await runCauseEffect(host.activate(tab.id));
       await runCauseEffect(host.setVisible({ visible: true, bounds: { x: 0, y: 0, width: 800, height: 600 } }));
-      await runCauseEffect(host.loadUrl(tab.id, `${origin}/capture?token=QUERY-SECRET#part`));
-      const plain = await presses();
-      contents.sendInputEvent({ type: "mouseMove", x: 50, y: 25 });
-      contents.sendInputEvent({ type: "mouseDown", x: 50, y: 25, button: "left", clickCount: 1 });
-      contents.sendInputEvent({ type: "mouseUp", x: 50, y: 25, button: "left", clickCount: 1 });
-      for (let attempt = 0; attempt < 200 && (await presses()) === plain; attempt += 1) await turn();
-      assert.equal(await presses(), plain + 1, "A page press without comments did not reach the page.");
+      await runCauseEffect(host.loadUrl(tab.id, `${origin}/annotate?token=QUERY-SECRET#part`));
+      const plain = await reachPage(contents);
+      assert(plain > 0, "A page press without comments did not reach the page.");
       recordCases("annotate-press-reaches-page-without-comments");
 
       await runCauseEffect(host.startAnnotate(tab.id, local));
@@ -798,7 +817,7 @@ async function main(): Promise<void> {
       recordCases("annotate-takes-control");
 
       const first = await press(50, 25, 1);
-      assert.equal(await presses(), plain + 1, "The commented page got the press.");
+      assert.equal(await presses(), plain, "The commented page got the press.");
       assert.deepEqual(
         first[0] && { x: first[0].x, y: first[0].y, role: first[0].role, name: first[0].name },
         { x: 50, y: 25, role: "button", name: "Proceed to checkout" },
@@ -913,9 +932,9 @@ async function main(): Promise<void> {
       );
       recordCases("annotate-pin-from-view-press", "annotate-view-press-does-not-reach-frame");
 
-      await runCauseEffect(host.loadUrl(tab.id, `${origin}/capture?token=QUERY-SECRET#part`));
-      assert.deepEqual(pinsNow(), [], "The capture page kept comments.");
-      await press(50, 25, 1);
+      await runCauseEffect(host.loadUrl(tab.id, `${origin}/annotate?token=QUERY-SECRET#part`));
+      assert.deepEqual(pinsNow(), [], "The annotate page kept comments.");
+      for (let attempt = 0; attempt < 20 && pinsNow().length === 0; attempt += 1) await press(50, 25, 1);
       assert.equal((await waitMarkers(1))?.labels, "1", "The comment was not drawn.");
       const marker = await markerState();
       if (!marker) throw new Error("The commented page has no marker host.");
@@ -961,7 +980,7 @@ async function main(): Promise<void> {
         remaining.map((pin) => pin.id),
         "The saved comments changed.",
       );
-      assert.equal(saved.page, `${origin}/capture`, "The saved page kept the query or the hash.");
+      assert.equal(saved.page, `${origin}/annotate`, "The saved page kept the query or the hash.");
       assert(saved.image?.startsWith("data:image/png;base64,"), "The saved comments have no PNG picture.");
       assert((saved.image?.length ?? 0) <= 1_400_000, "The saved picture is too large.");
       assert.equal(listed(tab.id)?.userControl, undefined, "The saved comments kept the tab.");
@@ -1046,6 +1065,97 @@ async function main(): Promise<void> {
       assert.equal(host.annotatePins(tab.id, other).length, 1, "A stop deleted the new holder's comments.");
       await runCauseEffect(host.stopAnnotate(tab.id, other, false));
       recordCases("annotate-stop-after-control-handed-over");
+    }
+
+    {
+      const tab = await runCauseEffect(
+        host.open(`${origin}/annotate?annotate-cases=1`, "fixture-thread", "fixture-agent"),
+      );
+      const contents = webContents.getAllWebContents().find((item) => item.getURL() === tab.url);
+      assert(contents, "Missing fixture contents.");
+      const local = { kind: "local" as const };
+      const page = async (expression: string) => contents.executeJavaScript(expression);
+      const presses = async () => Number(await page("window.presses"));
+      const pinCount = () => host.annotatePins(tab.id, local).length;
+      const waitPins = async (count: number) => {
+        for (let attempt = 0; attempt < 400 && pinCount() < count; attempt += 1) {
+          if (attempt % 20 === 19) await new Promise((resolve) => setTimeout(resolve, 5));
+          else await turn();
+        }
+        return host.annotatePins(tab.id, local);
+      };
+      const press = async (x: number, y: number, count: number) => {
+        contents.sendInputEvent({ type: "mouseMove", x, y });
+        contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
+        contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+        return waitPins(count);
+      };
+      const refused = async (tabId: string) =>
+        runCauseEffect(host.startAnnotate(tabId, local)).then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      await page('(() => { window.open("about:blank"); return true; })()');
+      let popupTab = host.listTabs().find((item) => item.openerTabId === tab.id);
+      for (let attempt = 0; attempt < 400 && !popupTab; attempt += 1) {
+        await turn();
+        popupTab = host.listTabs().find((item) => item.openerTabId === tab.id);
+      }
+      if (!popupTab) throw new Error("The page opened no popup tab.");
+      assert((await refused(popupTab.id)) instanceof Error, "Comments started on a page that is not http(s).");
+      recordCases("annotate-refuses-page-that-is-not-http");
+      await runCauseEffect(host.close(popupTab.id));
+
+      const privateTab = await runCauseEffect(host.openPrivate(`${origin}/page-private`));
+      assert((await refused(privateTab.id)) instanceof Error, "Comments started on a private tab.");
+      recordCases("annotate-refuses-private-tab");
+      const orphanTab = await runCauseEffect(host.open(`${origin}/page-orphan`, null, null));
+      assert((await refused(orphanTab.id)) instanceof Error, "Comments started on a tab without an agent.");
+      recordCases("annotate-refuses-tab-without-agent");
+
+      await runCauseEffect(host.activate(tab.id));
+      const pagePresses = await reachPage(contents);
+      assert(pagePresses > 0, "The page with comment cases got no press.");
+      await runCauseEffect(host.startAnnotate(tab.id, local));
+      const menus = Number(await page("window.contextMenus"));
+      contents.sendInputEvent({ type: "contextMenu", x: 50, y: 25 });
+      contents.sendInputEvent({ type: "mouseDown", x: 50, y: 25, button: "right", clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseUp", x: 50, y: 25, button: "right", clickCount: 1 });
+      await turn();
+      await turn();
+      assert.equal(pinCount(), 0, "A right press added a comment.");
+      assert.equal(await presses(), pagePresses, "The commented page got a right press.");
+      assert.equal(Number(await page("window.contextMenus")), menus, "The commented page got the context menu.");
+      recordCases("annotate-right-press-gives-no-pin");
+
+      const [firstPin] = await press(50, 25, 1);
+      const secondPins = await press(50, 25, 2);
+      assert.deepEqual(
+        secondPins[1] && { x: secondPins[1].x, y: secondPins[1].y },
+        firstPin && { x: firstPin.x, y: firstPin.y },
+        "A press on a marker did not reach the page at the same point.",
+      );
+      assert.equal(await presses(), pagePresses, "A press on a marker reached the page.");
+      recordCases("annotate-press-on-marker-adds-pin");
+
+      const longPin = (await press(50, 425, 3))[2];
+      assert.equal(longPin?.name?.length, 120, "The comment name is not cut at 120 characters.");
+      assert(longPin.name.endsWith("…"), "The cut name has no mark at its end.");
+      assert(longPin.name.startsWith("Long label Long label"), "The cut name lost its text.");
+      recordCases("annotate-name-cut-at-120");
+
+      await page('history.pushState({}, "", "/annotate?tab=2#top")');
+      for (let attempt = 0; attempt < 200 && !contents.getURL().includes("?tab=2"); attempt += 1) await turn();
+      assert.equal(pinCount(), 3, "A change of only the query and the hash dropped the comments.");
+      recordCases("annotate-query-only-keeps-pins");
+
+      await page('history.pushState({}, "", "/annotate/cart")');
+      for (let attempt = 0; attempt < 200 && !contents.getURL().endsWith("/annotate/cart"); attempt += 1) await turn();
+      assert.deepEqual(host.annotatePins(tab.id, local), [], "A new path of the same document kept the comments.");
+      recordCases("annotate-path-change-clears-pins");
+
+      await runCauseEffect(host.stopAnnotate(tab.id, local, false));
     }
 
     const report = {

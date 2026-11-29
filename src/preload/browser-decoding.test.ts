@@ -1,4 +1,6 @@
 import type {
+  BrowserAnnotatePin,
+  BrowserAnnotateResult,
   BrowserBounds,
   BrowserControlState,
   BrowserDisplayState,
@@ -11,6 +13,8 @@ import type {
 } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
 import {
+  decodeBrowserAnnotatePins,
+  decodeBrowserAnnotateResult,
   decodeBrowserBounds,
   decodeBrowserControlState,
   decodeBrowserDisplayState,
@@ -50,6 +54,17 @@ const fullTab = {
 } satisfies BrowserTab;
 
 const bounds = { x: 10, y: 20, width: 480, height: 270 } satisfies BrowserBounds;
+
+const annotatePins = [
+  { id: "pin-1", x: 12, y: 34, role: "button", name: "Export" },
+  { id: "pin-2", x: 0, y: 0 },
+] satisfies BrowserAnnotatePin[];
+
+const annotateResult = {
+  page: "https://shop.example/orders",
+  pins: annotatePins,
+  image: "data:image/png;base64,iVBORw0KGgo=",
+} satisfies BrowserAnnotateResult;
 
 const controlState = {
   sessions: [
@@ -128,6 +143,13 @@ describe("browser decoders", () => {
     ],
     ["browser control state", decodeBrowserControlState, controlState],
     ["browser bounds", decodeBrowserBounds, bounds],
+    ["browser annotate pins", decodeBrowserAnnotatePins, annotatePins],
+    ["browser annotate result", decodeBrowserAnnotateResult, annotateResult],
+    [
+      "browser annotate result without a page or a picture",
+      decodeBrowserAnnotateResult,
+      { page: null, pins: [], image: null } satisfies BrowserAnnotateResult,
+    ],
     ["live view frame", decodeBrowserLiveViewEvent, frame],
     [
       "stopped live view",
@@ -224,6 +246,50 @@ describe("browser decoders", () => {
       { sessions: [{ ...controlState.sessions[0], action: "fly" }] },
     ],
     ["browser bounds without a height", decodeBrowserBounds, { x: 0, y: 0, width: 1 }],
+    ["browser annotate pins that are not a list", decodeBrowserAnnotatePins, annotatePins[0]],
+    ["browser annotate pin without an id", decodeBrowserAnnotatePins, [{ x: 12, y: 34 }]],
+    ["browser annotate pin with a negative point", decodeBrowserAnnotatePins, [{ id: "pin-1", x: -1, y: 0 }]],
+    [
+      "browser annotate pin with a point that is not finite",
+      decodeBrowserAnnotatePins,
+      [{ id: "pin-1", x: Number.POSITIVE_INFINITY, y: 0 }],
+    ],
+    [
+      "browser annotate pin with a name over 120 characters",
+      decodeBrowserAnnotatePins,
+      [{ id: "pin-1", x: 0, y: 0, name: "n".repeat(121) }],
+    ],
+    [
+      "browser annotate list of 21 pins",
+      decodeBrowserAnnotatePins,
+      Array.from({ length: 21 }, (_, index) => ({ id: `pin-${index}`, x: 0, y: 0 })),
+    ],
+    ["browser annotate result without pins", decodeBrowserAnnotateResult, { page: null, image: null }],
+    [
+      "browser annotate result with a picture that is not a PNG",
+      decodeBrowserAnnotateResult,
+      { page: null, pins: [], image: "data:image/jpeg;base64,iVBORw0KGgo=" },
+    ],
+    [
+      "browser annotate result with a picture over 1,400,000 characters",
+      decodeBrowserAnnotateResult,
+      { page: null, pins: [], image: `data:image/png;base64,${"A".repeat(1_400_000)}` },
+    ],
+    [
+      "browser annotate result with a page that has a query",
+      decodeBrowserAnnotateResult,
+      { page: "https://shop.example/orders?token=SECRET", pins: [], image: null },
+    ],
+    [
+      "browser annotate result with a page that has a hash",
+      decodeBrowserAnnotateResult,
+      { page: "https://shop.example/orders#part", pins: [], image: null },
+    ],
+    [
+      "browser annotate result with a page with credentials",
+      decodeBrowserAnnotateResult,
+      { page: "https://user:secret@shop.example/orders", pins: [], image: null },
+    ],
     ["live view frame with a text image", decodeBrowserLiveViewEvent, { ...frame, image: "jpeg" }],
     ["live view event of an unknown type", decodeBrowserLiveViewEvent, { type: "paused", tabId: "tab-1" }],
     [

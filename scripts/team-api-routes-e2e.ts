@@ -203,6 +203,12 @@ import {
   BITWARDEN_CONNECTOR_ROUTES,
 } from "@openbot/contracts/team-protocol/bitwarden-connector-v1";
 import {
+  BROWSER_ANNOTATE_CAPABILITY,
+  BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
+  BROWSER_ANNOTATE_ROUTES,
+  decodeBrowserAnnotateResult,
+} from "@openbot/contracts/team-protocol/browser-annotate-v1";
+import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
 } from "@openbot/contracts/team-protocol/browser-http-sign-in-v1";
@@ -2267,6 +2273,24 @@ const TEACH_STEPS: ReturnType<TeamApiBrowser["stopTeach"]> = [
   { kind: "click", host: "shop.example", path: "/orders", role: "button", name: "Export" },
 ];
 
+const ANNOTATE_PAGE = "https://shop.example/orders";
+const ANNOTATE_PINS: ReturnType<TeamApiBrowser["annotatePins"]> = [
+  { id: "pin-1", x: 12, y: 34, role: "button", name: "Export" },
+  { id: "pin-2", x: 0, y: 0 },
+];
+let annotatePinsNow: ReturnType<TeamApiBrowser["annotatePins"]> = ANNOTATE_PINS;
+let annotateImage: string | null = null;
+const annotateImageAtLimit = () => {
+  const prefix = "data:image/png;base64,";
+  const head = "iVBORw0KGgo";
+  const padding = "==";
+  const base64 =
+    head + "A".repeat(BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS - prefix.length - head.length - padding.length) + padding;
+  return `${prefix}${base64}`;
+};
+const annotateHolder = (holder: { kind: string; sessionId?: string }) =>
+  holder.kind === "member" ? [holder.kind, holder.sessionId] : [holder.kind, null];
+
 const releasedHolders: Parameters<TeamApiBrowser["releaseUserControlHeldBy"]>[0][] = [];
 const releasedSession = (sessionId: string | undefined) =>
   releasedHolders.some((holder) => holder.kind === "session" && holder.sessionId === sessionId);
@@ -2297,20 +2321,25 @@ const browser: TeamApiBrowser = {
     return save ? TEACH_STEPS : [];
   },
   startAnnotate: (tabId, holder) => {
-    record("startAnnotate", tabId, holder.kind, holder.kind === "member" && holder.sessionId.length > 0);
+    record("startAnnotate", tabId, ...annotateHolder(holder));
     return Effect.void;
   },
   annotatePins: (tabId, holder) => {
-    record("annotatePins", tabId, holder.kind);
-    return [];
+    record("annotatePins", tabId, ...annotateHolder(holder));
+    return annotatePinsNow;
   },
   removeAnnotatePin: (tabId, pinId, holder) => {
-    record("removeAnnotatePin", tabId, pinId, holder.kind);
-    return [];
+    record("removeAnnotatePin", tabId, pinId, ...annotateHolder(holder));
+    annotatePinsNow = annotatePinsNow.filter((pin) => pin.id !== pinId);
+    return annotatePinsNow;
   },
   stopAnnotate: (tabId, holder, save) => {
-    record("stopAnnotate", tabId, holder.kind, save);
-    return Effect.succeed({ page: null, pins: [], image: null });
+    record("stopAnnotate", tabId, ...annotateHolder(holder), save);
+    return Effect.succeed(
+      save
+        ? { page: ANNOTATE_PAGE, pins: annotatePinsNow, image: annotateImage }
+        : { page: null, pins: [], image: null },
+    );
   },
   releaseUserControlHeldBy: (holder) => {
     releasedHolders.push(holder);
@@ -8049,6 +8078,125 @@ try {
         ),
       [summary(noSave), summary(saved), summary(discarded)],
     );
+  }
+
+  {
+    const v10 = { capabilities: [BROWSER_ANNOTATE_CAPABILITY], protocol: TEAM_PROTOCOL_V10 };
+    annotatePinsNow = ANNOTATE_PINS;
+    annotateImage = null;
+    const compatibility = await call("GET", TEAM_API_ROUTES.compatibility, { protocol: TEAM_PROTOCOL_V10 });
+    const older = await call("GET", TEAM_API_ROUTES.compatibility, { protocol: TEAM_PROTOCOL_V9 });
+    check(
+      "the host advertises browser-annotate-v1 on protocol 10 only",
+      list(field(compatibility.body, "capabilities")).includes(BROWSER_ANNOTATE_CAPABILITY) &&
+        !list(field(older.body, "capabilities")).includes(BROWSER_ANNOTATE_CAPABILITY),
+      [summary(compatibility), summary(older)],
+    );
+    const unsupported = await call("POST", BROWSER_ANNOTATE_ROUTES.start, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      protocol: TEAM_PROTOCOL_V10,
+    });
+    check(
+      "the page comment routes without the capability get 400 browserAnnotateUnsupported",
+      errorIs(unsupported, 400, sourceText("error.backend.browserAnnotateUnsupported")) &&
+        callsOf("startAnnotate").length === 0,
+      summary(unsupported),
+    );
+    const bobSession = store.authenticateSession(bobToken)?.sessionId;
+    const started = await call("POST", BROWSER_ANNOTATE_ROUTES.start, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const read = await call("POST", BROWSER_ANNOTATE_ROUTES.pins, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const noPinId = await call("POST", BROWSER_ANNOTATE_ROUTES.remove, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const removed = await call("POST", BROWSER_ANNOTATE_ROUTES.remove, {
+      token: bobToken,
+      json: { tabId: "tab-1", pinId: "pin-2" },
+      ...v10,
+    });
+    const held = ["tab-1", "member", bobSession];
+    check(
+      "a member starts the comments, reads the pins and removes one; the host gets the tab, the holder and the pin id",
+      started.status === 200 &&
+        isDeepStrictEqual(started.body, {}) &&
+        isDeepStrictEqual(read.body, { pins: ANNOTATE_PINS }) &&
+        noPinId.status === 400 &&
+        isDeepStrictEqual(removed.body, { pins: [ANNOTATE_PINS[0]] }) &&
+        isDeepStrictEqual(callsOf("startAnnotate"), [held]) &&
+        isDeepStrictEqual(callsOf("annotatePins"), [held]) &&
+        isDeepStrictEqual(
+          callsOf("removeAnnotatePin").map((args) => args.slice(0, 2)),
+          [["tab-1", "pin-2"]],
+        ) &&
+        callsOf("removeAnnotatePin").every((args) => isDeepStrictEqual(args.slice(2), held.slice(1))),
+      [summary(started), summary(read), summary(noPinId), summary(removed)],
+    );
+    const hidden = await call("POST", BROWSER_ANNOTATE_ROUTES.start, {
+      token: bobToken,
+      json: { tabId: "tab-private" },
+      ...v10,
+    });
+    check(
+      "a member cannot comment on a private tab",
+      errorIs(hidden, 404, sourceText("error.backend.browserTabNotFound")) &&
+        !callsOf("startAnnotate").some((args) => args[0] === "tab-private"),
+      summary(hidden),
+    );
+    const noSave = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const saved = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
+      token: bobToken,
+      json: { tabId: "tab-1", save: true },
+      ...v10,
+    });
+    const decoded = saved.status === 200 ? decodeBrowserAnnotateResult(saved.body) : null;
+    const discarded = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
+      token: bobToken,
+      json: { tabId: "tab-1", save: false },
+      ...v10,
+    });
+    check(
+      "stop needs `save`; a saved set of comments gives its page and pins, which the client decoder takes, and a discarded one gives nothing",
+      noSave.status === 400 &&
+        isDeepStrictEqual(decoded, { page: ANNOTATE_PAGE, pins: [ANNOTATE_PINS[0]], image: null }) &&
+        isDeepStrictEqual(discarded.body, { page: null, pins: [], image: null }) &&
+        isDeepStrictEqual(
+          callsOf("stopAnnotate").map((args) => [args[0], args.at(-1)]),
+          [
+            ["tab-1", true],
+            ["tab-1", false],
+          ],
+        ),
+      [summary(noSave), summary(saved), summary(discarded)],
+    );
+    annotatePinsNow = ANNOTATE_PINS;
+    annotateImage = annotateImageAtLimit();
+    const pictured = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
+      token: bobToken,
+      json: { tabId: "tab-1", save: true },
+      ...v10,
+    });
+    const picturedResult = pictured.status === 200 ? decodeBrowserAnnotateResult(pictured.body) : null;
+    check(
+      "a picture at the 1,400,000 character limit passes over the route and the client decoder takes it",
+      picturedResult?.image?.length === BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS && picturedResult.image === annotateImage,
+      { status: pictured.status, image: picturedResult?.image?.length ?? null },
+    );
+    annotateImage = null;
+    annotatePinsNow = ANNOTATE_PINS;
   }
 
   {
