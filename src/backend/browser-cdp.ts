@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type {
   BrowserActionHistoryEntry,
+  BrowserAnnotatePin,
   BrowserDiagnosticEntry,
   BrowserEnvironment,
   BrowserFocus,
@@ -16,6 +17,7 @@ import { sourceText } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
 import { Deferred, Effect, Exit, Fiber, Option, Scope } from "effect";
 import type { NativeImage, WebContents } from "electron";
+import { annotateMarkersScript } from "./browser-annotate-markers";
 import {
   BROWSER_CARD_FIELDS,
   type BrowserCardField,
@@ -101,7 +103,7 @@ import { describeBrowserTarget, stopLoadingAndWait, waitForLoading } from "./bro
 import { guardedPress } from "./browser-press-guard";
 import { createFramePacer } from "./browser-screencast-pacing";
 import { probeSettle, SETTLE_BUSY_WAIT_MS, SETTLE_RESERVE_MS, waitForSettle } from "./browser-settle";
-import { CLICK_READ_TIMEOUT_MS, readClickTarget } from "./browser-user-click";
+import { CLICK_READ_TIMEOUT_MS, readAnnotatePoint, readClickTarget } from "./browser-user-click";
 import { BROWSER_VALUE_TOO_LARGE } from "./model-text-limit";
 import type { VaultCardSecret } from "./vault-items";
 
@@ -2825,6 +2827,39 @@ export class BrowserCdpEngine {
       Effect.catch(() => Effect.succeed(Option.none())),
     );
     return Option.getOrNull(target);
+  });
+
+  readonly annotatePointAt = Effect.fn("BrowserCdp.annotatePointAt")(function* (
+    this: BrowserCdpEngine,
+    x: number,
+    y: number,
+    byHover: boolean,
+    frameOwnPixels: boolean,
+  ) {
+    const read = this.#leaseEffect((send) =>
+      readAnnotatePoint(send, (frameId) => this.#targetSessions.get(frameId)?.sessionId, x, y, byHover, frameOwnPixels),
+    );
+    const result = yield* read.pipe(
+      Effect.timeoutOption(CLICK_READ_TIMEOUT_MS),
+      Effect.catch(() => Effect.succeed(Option.none())),
+    );
+    return Option.getOrNull(result);
+  });
+
+  readonly showAnnotatePins = Effect.fn("BrowserCdp.showAnnotatePins")(function* (
+    this: BrowserCdpEngine,
+    pins: readonly BrowserAnnotatePin[],
+  ): Effect.fn.Return<void, BrowserOperationError> {
+    yield* this.#leaseEffect((send) =>
+      Effect.gen({ self: this }, function* () {
+        const contextId = yield* automationContextId(send);
+        yield* send("Runtime.evaluate", {
+          expression: annotateMarkersScript(pins),
+          contextId,
+          returnByValue: true,
+        });
+      }),
+    );
   });
 
   readonly #focusedWorld = Effect.fn("BrowserCdp.focusedWorld")(function* (this: BrowserCdpEngine, send: SendCommand) {

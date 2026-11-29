@@ -53,6 +53,9 @@ export const messages = {
     "Bu tarayıcı sekmesini başka bir kişi kontrol ediyor. O bitirdiğinde tekrar deneyin.",
   "error.backend.browserTeachUnavailable": "Bu tarayıcı sekmesinde görev öğrenebilecek bir ajan yok.",
   "error.backend.browserTeachUnsupported": "Bu uzak ana makine görev kaydını desteklemiyor.",
+  "error.backend.browserAnnotateBusy": "Bu tarayıcı sekmesi meşgul. İçindeki diğer görevi bitirip tekrar deneyin.",
+  "error.backend.browserAnnotateUnavailable": "Bu tarayıcı sekmesinde sayfaya yorum yapamazsınız.",
+  "error.backend.browserAnnotateUnsupported": "Bu uzak ana makine sayfaya yorum yapmayı desteklemiyor.",
   "error.backend.browserUserControlUnsupported":
     "Bu uzak ana makine bir tarayıcı sekmesinin denetimini almayı desteklemiyor.",
   "error.backend.browserSignInUnsupported": "Bu uzak ana makine bu bilgisayardan oturum açma alamaz.",

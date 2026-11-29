@@ -55,6 +55,10 @@ export const messages = {
     "Une autre personne contrôle cet onglet du navigateur. Réessayez quand elle aura terminé.",
   "error.backend.browserTeachUnavailable": "Cet onglet du navigateur n’a aucun agent qui peut apprendre une tâche.",
   "error.backend.browserTeachUnsupported": "Cet hôte distant ne prend pas en charge l’enregistrement d’une tâche.",
+  "error.backend.browserAnnotateBusy":
+    "Cet onglet du navigateur est occupé. Terminez l’autre tâche dans cet onglet, puis réessayez.",
+  "error.backend.browserAnnotateUnavailable": "Vous ne pouvez pas commenter la page dans cet onglet du navigateur.",
+  "error.backend.browserAnnotateUnsupported": "Cet hôte distant ne prend pas en charge les commentaires sur une page.",
   "error.backend.browserUserControlUnsupported":
     "Cet hôte distant ne permet pas de prendre le contrôle d’un onglet du navigateur.",
   "error.backend.browserSignInUnsupported":

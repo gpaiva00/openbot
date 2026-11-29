@@ -5,6 +5,8 @@ import { basename, extname, join } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentBrowserProfile,
+  BrowserAnnotatePin,
+  BrowserAnnotateResult,
   BrowserBounds,
   BrowserControlState,
   BrowserElement,
@@ -27,6 +29,10 @@ import type {
   BrowserVisibilityInput,
 } from "@openbot/contracts/ipc";
 import { isNumber, isString } from "@openbot/contracts/runtime-values";
+import {
+  BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
+  BROWSER_ANNOTATE_MAX_PINS,
+} from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import type { BrowserSignInStorage } from "@openbot/contracts/team-protocol/browser-sign-in-storage-v1";
 import {
   type BrowserSignInCookie,
@@ -65,6 +71,13 @@ import {
   webContents,
 } from "electron";
 import { writeJsonFileAtomically } from "./atomic-json-file";
+import {
+  ANNOTATE_TEXT_CHARACTERS,
+  addAnnotatePin,
+  annotatePagePathChanged,
+  annotatePageUrl,
+  withoutAnnotatePin,
+} from "./browser-annotate";
 import type { BrowserCardFillResult } from "./browser-card-fill";
 import {
   BrowserCdpEngine,
@@ -503,6 +516,13 @@ interface BrowserTeachRecording {
   startedAt: number;
   steps: BrowserTeachStep[];
 }
+interface BrowserAnnotateSession {
+  holder: BrowserUserControlHolder;
+  page: { url: string };
+  pins: BrowserAnnotatePin[];
+  generation: number;
+  ending: boolean;
+}
 function sameUserControlHolder(left: BrowserUserControlHolder, right: BrowserUserControlHolder): boolean {
   if (left.kind === "local" || right.kind === "local") return left.kind === right.kind;
   return left.sessionId === right.sessionId && left.memberId === right.memberId;
@@ -594,6 +614,8 @@ export class BrowserHost {
   readonly #takeoverSignInTabIds = new Set<string>();
   readonly #userControlTabIds = new Map<string, BrowserUserControlHolder>();
   readonly #teachRecordings = new Map<string, BrowserTeachRecording>();
+  readonly #annotations = new Map<string, BrowserAnnotateSession>();
+  readonly #annotateDraws = new Map<string, Semaphore.Semaphore>();
   readonly #userControlWaiters = new Map<string, Set<Deferred.Deferred<void>>>();
   readonly #cacheTaintedOrigins = new WeakMap<Session, Set<string>>();
   readonly #originPurges = new WeakMap<Session, Map<string, Promise<boolean>>>();
@@ -1120,6 +1142,8 @@ export class BrowserHost {
               this.#forgetLocation(tab.id);
               this.#userControlTabIds.delete(tab.id);
               this.#teachRecordings.delete(tab.id);
+              this.#discardAnnotation(tab.id);
+              this.#annotateDraws.delete(tab.id);
               this.#completeUserControlWaiters(tab.id);
               yield* tab.engine.destroy();
               tab.contents.close();
@@ -1433,6 +1457,8 @@ export class BrowserHost {
     this.#takeoverSignInTabIds.delete(tabId);
     this.#userControlTabIds.delete(tabId);
     this.#teachRecordings.delete(tabId);
+    this.#discardAnnotation(tabId);
+    this.#annotateDraws.delete(tabId);
     this.#completeUserControlWaiters(tabId);
 
     if (this.#activeTabId === tabId) {
@@ -1568,6 +1594,8 @@ export class BrowserHost {
     const held = this.#userControlTabIds.get(tabId);
     if (held && !sameUserControlHolder(held, holder))
       return yield* browserFailure(new Error(sourceText("error.backend.browserTeachBusy")));
+    if (this.#annotations.has(tabId))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserTeachBusy")));
     yield* this.takeUserControl(tabId, holder);
     const current = this.#userControlTabIds.get(tabId);
     if (this.#tabs.get(tabId) !== tab || !current || !sameUserControlHolder(current, holder))
@@ -1584,6 +1612,245 @@ export class BrowserHost {
     this.#teachRecordings.delete(tabId);
     this.releaseUserControl(tabId);
     return save ? recording.steps : [];
+  }
+
+  readonly startAnnotate = Effect.fn("BrowserHost.startAnnotate")(function* (
+    this: BrowserHost,
+    tabId: string,
+    holder: BrowserUserControlHolder,
+  ): Effect.fn.Return<void, BrowserOperationError> {
+    const tab = this.#tabs.get(tabId);
+    if (!tab || tab.closing) return yield* browserFailure(new Error(sourceText("error.backend.browserTabNotFound")));
+    const existing = this.#annotations.get(tabId);
+    if (existing) {
+      if (sameUserControlHolder(existing.holder, holder)) return;
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateBusy")));
+    }
+    if (tab.ownerAgentId === null || tab.privateSession)
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateUnavailable")));
+    if (tab.secret) return yield* browserFailure(new Error(sourceText("error.backend.browserUserControlBusy")));
+    if (this.#teachRecordings.has(tabId))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateBusy")));
+    if (!annotatePageUrl(currentTabUrl(tab)))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateUnavailable")));
+    const blocked = yield* Effect.result(browserSync(() => this.#requireNoFilledCard(tab, "Commenting on the page")));
+    if (Result.isFailure(blocked))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateUnavailable")));
+    const held = this.#userControlTabIds.get(tabId);
+    if (held && !sameUserControlHolder(held, holder))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateBusy")));
+    yield* this.takeUserControl(tabId, holder);
+    const current = this.#userControlTabIds.get(tabId);
+    if (this.#tabs.get(tabId) !== tab || !current || !sameUserControlHolder(current, holder))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserTabNotFound")));
+    const raced = this.#annotations.get(tabId);
+    if (raced) {
+      if (sameUserControlHolder(raced.holder, holder)) return;
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateBusy")));
+    }
+    if (this.#teachRecordings.has(tabId))
+      return yield* browserFailure(new Error(sourceText("error.backend.browserAnnotateBusy")));
+    this.#annotations.set(tabId, {
+      holder: current,
+      page: { url: currentTabUrl(tab) },
+      pins: [],
+      generation: 0,
+      ending: false,
+    });
+  }).bind(this);
+
+  annotatePins(tabId: string, holder: BrowserUserControlHolder): BrowserAnnotatePin[] {
+    const session = this.#annotations.get(tabId);
+    if (!session || !sameUserControlHolder(session.holder, holder)) return [];
+    return session.pins.map((pin) => ({ ...pin }));
+  }
+
+  removeAnnotatePin(tabId: string, pinId: string, holder: BrowserUserControlHolder): BrowserAnnotatePin[] {
+    const session = this.#annotations.get(tabId);
+    if (!session || !sameUserControlHolder(session.holder, holder)) return [];
+    const pins = withoutAnnotatePin(session.pins, pinId);
+    if (pins.length === session.pins.length) return session.pins.map((pin) => ({ ...pin }));
+    session.pins = pins;
+    this.#drawAnnotatePins(tabId);
+    return pins.map((pin) => ({ ...pin }));
+  }
+
+  readonly stopAnnotate = Effect.fn("BrowserHost.stopAnnotate")(function* (
+    this: BrowserHost,
+    tabId: string,
+    holder: BrowserUserControlHolder,
+    save: boolean,
+  ): Effect.fn.Return<BrowserAnnotateResult, BrowserOperationError> {
+    const empty: BrowserAnnotateResult = { page: null, pins: [], image: null };
+    const session = this.#annotations.get(tabId);
+    if (!session || !sameUserControlHolder(session.holder, holder) || session.ending) return empty;
+    session.ending = true;
+    return yield* Effect.gen({ self: this }, function* () {
+      if (!save) return empty;
+      const tab = this.#tabs.get(tabId);
+      if (!tab || tab.closing) return empty;
+      const picture = yield* Effect.exit(this.#annotatePicture(tabId));
+      const held = this.#userControlTabIds.get(tabId);
+      if (this.#annotations.get(tabId) !== session || !held || !sameUserControlHolder(held, holder)) return empty;
+      const page = annotatePageUrl(tab.engine.scrubText(currentTabUrl(tab)));
+      return {
+        page,
+        pins: session.pins.map((pin) => ({ ...pin })),
+        image: Exit.isSuccess(picture) ? picture.value : null,
+      };
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen({ self: this }, function* () {
+          if (this.#annotations.get(tabId) !== session) return;
+          yield* this.#clearAnnotateMarkers(tabId, session);
+          if (this.#annotations.get(tabId) !== session) return;
+          this.#annotations.delete(tabId);
+          this.releaseUserControl(tabId);
+        }),
+      ),
+    );
+  }).bind(this);
+
+  #annotatePicture = Effect.fn("BrowserHost.annotatePicture")(function* (
+    this: BrowserHost,
+    tabId: string,
+  ): Effect.fn.Return<string | null, BrowserOperationError> {
+    yield* this.#drawAnnotateMarkers(tabId);
+    return yield* this.#enqueue(tabId, (tab, keepQueueBlocked) =>
+      Effect.gen({ self: this }, function* () {
+        if (tab.secret || tab.filledCard || tab.secretShown) return null;
+        const image = yield* boundEngineOperation(
+          tab,
+          tab.engine.screenshot(undefined, Date.now() + 10_000, true),
+          10_000,
+          "Comment on page picture timed out.",
+          keepQueueBlocked,
+        );
+        return annotatePictureDataUrl(image);
+      }),
+    );
+  });
+
+  #annotateDrawLock(tabId: string): Semaphore.Semaphore {
+    const existing = this.#annotateDraws.get(tabId);
+    if (existing) return existing;
+    const lock = Semaphore.makeUnsafe(1);
+    this.#annotateDraws.set(tabId, lock);
+    return lock;
+  }
+
+  #drawAnnotateMarkers(tabId: string): Effect.Effect<void> {
+    const tab = this.#tabs.get(tabId);
+    if (!tab || tab.contents.isDestroyed()) return Effect.void;
+    return this.#annotateDrawLock(tabId).withPermit(
+      Effect.suspend(() => {
+        if (tab.contents.isDestroyed()) return Effect.void;
+        const pins = (this.#annotations.get(tabId)?.pins ?? []).map((pin) => ({ ...pin }));
+        return tab.engine.showAnnotatePins(pins).pipe(Effect.ignore);
+      }),
+    );
+  }
+
+  #drawAnnotatePins(tabId: string): void {
+    const tab = this.#tabs.get(tabId);
+    if (!tab || tab.contents.isDestroyed()) return;
+    const draw = this.#drawAnnotateMarkers(tabId);
+    Effect.runFork(draw.pipe(Effect.forkIn(tab.scope, { startImmediately: true })));
+  }
+
+  #clearAnnotateMarkers(tabId: string, owner?: BrowserAnnotateSession): Effect.Effect<void> {
+    const tab = this.#tabs.get(tabId);
+    if (!tab || tab.contents.isDestroyed()) return Effect.void;
+    return this.#annotateDrawLock(tabId).withPermit(
+      Effect.suspend(() => {
+        if (tab.contents.isDestroyed()) return Effect.void;
+        const current = this.#annotations.get(tabId);
+        const pins = current && current !== owner ? current.pins.map((pin) => ({ ...pin })) : [];
+        return tab.engine.showAnnotatePins(pins).pipe(Effect.ignore);
+      }),
+    );
+  }
+
+  #resetAnnotatePage(tabId: string, url: string, clearPins: boolean): void {
+    const session = this.#annotations.get(tabId);
+    if (!session) return;
+    session.generation += 1;
+    session.page = { url };
+    if (!clearPins) return;
+    session.pins = [];
+    this.#drawAnnotatePins(tabId);
+  }
+
+  #discardAnnotation(tabId: string): void {
+    const session = this.#annotations.get(tabId);
+    if (!session) return;
+    this.#annotations.delete(tabId);
+    const tab = this.#tabs.get(tabId);
+    if (!tab || tab.contents.isDestroyed()) return;
+    const clear = this.#clearAnnotateMarkers(tabId, session);
+    Effect.runFork(clear.pipe(Effect.forkIn(tab.scope, { startImmediately: true })));
+  }
+
+  #annotatePress(
+    tab: BrowserHostTab,
+    session: BrowserAnnotateSession,
+    event: ElectronEvent,
+    input: { type: string; button?: string; x: number; y: number; globalX?: number; globalY?: number },
+  ): void {
+    if (input.type === "contextMenu") {
+      event.preventDefault();
+      return;
+    }
+    if (input.type === "mouseUp") {
+      event.preventDefault();
+      return;
+    }
+    if (input.type !== "mouseDown") return;
+    event.preventDefault();
+    if (input.button !== "left") return;
+    if (session.ending || session.pins.length >= BROWSER_ANNOTATE_MAX_PINS) return;
+    const viewed = tab.engine.viewPress();
+    const zoom = tab.contents.getZoomFactor() || 1;
+    if (viewed) {
+      this.#addAnnotatePin(tab, session, viewed, false, false);
+      return;
+    }
+    const native = (input.globalX ?? 0) !== 0 || (input.globalY ?? 0) !== 0;
+    this.#addAnnotatePin(tab, session, { x: input.x / zoom, y: input.y / zoom }, true, native);
+  }
+
+  #addAnnotatePin(
+    tab: BrowserHostTab,
+    session: BrowserAnnotateSession,
+    point: { x: number; y: number },
+    byHover: boolean,
+    frameOwnPixels: boolean,
+  ): void {
+    const document = tab.documents;
+    const generation = session.generation;
+    const add = Effect.map(tab.engine.annotatePointAt(point.x, point.y, byHover, frameOwnPixels), (read) => {
+      if (!read || this.#annotations.get(tab.id) !== session || session.ending) return;
+      if (tab.closing || tab.contents.isDestroyed() || tab.documents !== document) return;
+      if (session.generation !== generation) return;
+      const held = this.#userControlTabIds.get(tab.id);
+      if (!held || !sameUserControlHolder(held, session.holder)) return;
+      const name =
+        read.target?.name === undefined
+          ? undefined
+          : stepText(tab.engine.scrubText(read.target.name), ANNOTATE_TEXT_CHARACTERS);
+      const pin: BrowserAnnotatePin = {
+        id: randomUUID(),
+        x: Math.max(0, Math.round(read.point.x)),
+        y: Math.max(0, Math.round(read.point.y)),
+        ...(read.target ? { role: read.target.role } : {}),
+        ...(name ? { name } : {}),
+      };
+      const pins = addAnnotatePin(session.pins, pin);
+      if (!pins) return;
+      session.pins = pins;
+      this.#drawAnnotatePins(tab.id);
+    });
+    Effect.runFork(add.pipe(Effect.forkIn(tab.scope, { startImmediately: true })));
   }
 
   #recordTeachStep(tab: BrowserHostTab, step: BrowserTeachStep): boolean {
@@ -1654,6 +1921,7 @@ export class BrowserHost {
   #endUserControl(tabId: string): void {
     this.#userControlTabIds.delete(tabId);
     this.#teachRecordings.delete(tabId);
+    this.#discardAnnotation(tabId);
     this.#completeUserControlWaiters(tabId);
     this.#emitChanged();
   }
@@ -3418,6 +3686,8 @@ export class BrowserHost {
         this.#sharedLocations.clear();
         this.#alwaysLocations.clear();
         this.#userControlTabIds.clear();
+        this.#annotations.clear();
+        this.#annotateDraws.clear();
         for (const tabId of [...this.#userControlWaiters.keys()]) this.#completeUserControlWaiters(tabId);
         this.#listeners.clear();
         this.#controls.dispose();
@@ -4886,11 +5156,20 @@ export class BrowserHost {
     };
     contents.on("did-finish-load", recordPage);
     contents.on("page-title-updated", recordPage);
-    contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
-      if (isMainFrame) recordPage();
+    contents.on("did-navigate", () => this.#resetAnnotatePage(tab.id, currentTabUrl(tab), true));
+    contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+      if (!isMainFrame) return;
+      const session = this.#annotations.get(tab.id);
+      if (session) this.#resetAnnotatePage(tab.id, url, annotatePagePathChanged(session.page.url, url));
+      recordPage();
     });
     let press: { x: number; y: number; inPage: boolean } | null = null;
-    contents.on("before-mouse-event", (_event, input) => {
+    contents.on("before-mouse-event", (event, input) => {
+      const annotation = this.#annotations.get(tab.id);
+      if (annotation) {
+        this.#annotatePress(tab, annotation, event, input);
+        return;
+      }
       if (input.type !== "mouseDown" || !records()) return;
       const place = stepPlace(tab.engine.scrubText(contents.getURL()));
       if (!place) return;
@@ -5073,6 +5352,24 @@ function readConsoleMessage(args: unknown[]): BrowserConsoleMessageDetails | nul
     message,
     sourceId: isString(sourceId) ? sourceId : "",
   };
+}
+
+function annotatePictureDataUrl(image: NativeImage): string | null {
+  const size = image.getSize();
+  if (size.width <= 0 || size.height <= 0) return null;
+  let current = image;
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    const dataUrl = current.toDataURL();
+    if (dataUrl.length <= BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS) return dataUrl;
+    const currentSize = current.getSize();
+    if (currentSize.width <= 1 || currentSize.height <= 1) return null;
+    const scale = Math.min(0.9, Math.sqrt((BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS * 0.9) / dataUrl.length));
+    const width = Math.max(1, Math.floor(currentSize.width * scale));
+    const height = Math.max(1, Math.floor(currentSize.height * scale));
+    if (width === currentSize.width && height === currentSize.height) return null;
+    current = current.resize({ width, height, quality: "good" });
+  }
+  return null;
 }
 
 function boundedCaptureDataUrl(image: NativeImage): string {

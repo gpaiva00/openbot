@@ -54,6 +54,10 @@ export const messages = {
     "Eine andere Person steuert diesen Browser-Tab. Versuche es erneut, wenn sie fertig ist.",
   "error.backend.browserTeachUnavailable": "Dieser Browser-Tab hat keinen Agenten, der eine Aufgabe lernen kann.",
   "error.backend.browserTeachUnsupported": "Dieser Remote-Host unterstützt die Aufzeichnung einer Aufgabe nicht.",
+  "error.backend.browserAnnotateBusy":
+    "Dieser Browser-Tab ist beschäftigt. Beende zuerst die andere Aufgabe darin, dann versuche es erneut.",
+  "error.backend.browserAnnotateUnavailable": "Du kannst die Seite in diesem Browser-Tab nicht kommentieren.",
+  "error.backend.browserAnnotateUnsupported": "Dieser Remote-Host unterstützt keine Kommentare auf einer Seite.",
   "error.backend.browserUserControlUnsupported":
     "Dieser entfernte Host unterstützt die Übernahme eines Browser-Tabs nicht.",
   "error.backend.browserSignInUnsupported":

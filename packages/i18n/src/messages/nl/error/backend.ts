@@ -56,6 +56,10 @@ export const messages = {
     "Iemand anders bestuurt dit browsertabblad. Probeer het opnieuw wanneer die persoon klaar is.",
   "error.backend.browserTeachUnavailable": "Dit browsertabblad heeft geen agent die een taak kan leren.",
   "error.backend.browserTeachUnsupported": "Deze externe host ondersteunt de opname van een taak niet.",
+  "error.backend.browserAnnotateBusy":
+    "Dit browsertabblad is bezet. Maak de andere taak erin af en probeer het opnieuw.",
+  "error.backend.browserAnnotateUnavailable": "Je kunt de pagina in dit browsertabblad niet becommentariëren.",
+  "error.backend.browserAnnotateUnsupported": "Deze externe host ondersteunt geen opmerkingen op een pagina.",
   "error.backend.browserUserControlUnsupported":
     "Deze externe host ondersteunt het overnemen van een browsertabblad niet.",
   "error.backend.browserSignInUnsupported": "Deze externe host kan geen inlog van deze computer overnemen.",

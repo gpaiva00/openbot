@@ -56,6 +56,10 @@ export const messages = {
   "error.backend.browserTeachUnavailable":
     "Esta pestaña del navegador no tiene un agente que pueda aprender una tarea.",
   "error.backend.browserTeachUnsupported": "Este host remoto no admite la grabación de una tarea.",
+  "error.backend.browserAnnotateBusy":
+    "Esta pestaña del navegador está ocupada. Termina la otra tarea en ella y vuelve a intentarlo.",
+  "error.backend.browserAnnotateUnavailable": "No puedes comentar la página en esta pestaña del navegador.",
+  "error.backend.browserAnnotateUnsupported": "Este host remoto no admite comentarios en una página.",
   "error.backend.browserUserControlUnsupported":
     "Este host remoto no admite tomar el control de una pestaña del navegador.",
   "error.backend.browserSignInUnsupported": "Este host remoto no puede recibir un inicio de sesión de este equipo.",

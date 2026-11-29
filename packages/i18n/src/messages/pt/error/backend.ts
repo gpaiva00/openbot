@@ -57,6 +57,10 @@ export const messages = {
   "error.backend.browserTeachUnavailable":
     "Este separador do navegador não tem um agente que possa aprender uma tarefa.",
   "error.backend.browserTeachUnsupported": "Este anfitrião remoto não suporta a gravação de uma tarefa.",
+  "error.backend.browserAnnotateBusy":
+    "Esta aba do navegador está ocupada. Termine a outra tarefa nela e tente novamente.",
+  "error.backend.browserAnnotateUnavailable": "Você não pode comentar a página nesta aba do navegador.",
+  "error.backend.browserAnnotateUnsupported": "Este anfitrião remoto não suporta comentários em uma página.",
   "error.backend.browserUserControlUnsupported":
     "Este computador anfitrião remoto não oferece suporte para assumir o controle de uma aba do navegador.",
   "error.backend.browserSignInUnsupported": "Este host remoto não pode receber um início de sessão deste computador.",

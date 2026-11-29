@@ -54,6 +54,10 @@ export const messages = {
   "error.backend.browserTeachBusy": "Inna osoba steruje tą kartą przeglądarki. Spróbuj ponownie, gdy skończy.",
   "error.backend.browserTeachUnavailable": "Ta karta przeglądarki nie ma agenta, który może nauczyć się zadania.",
   "error.backend.browserTeachUnsupported": "Ten zdalny host nie obsługuje nagrywania zadania.",
+  "error.backend.browserAnnotateBusy":
+    "Ta karta przeglądarki jest zajęta. Dokończ w niej inne zadanie, a następnie spróbuj ponownie.",
+  "error.backend.browserAnnotateUnavailable": "Nie możesz komentować strony na tej karcie przeglądarki.",
+  "error.backend.browserAnnotateUnsupported": "Ten zdalny host nie obsługuje komentarzy na stronie.",
   "error.backend.browserUserControlUnsupported":
     "Ten zdalny host nie obsługuje przejmowania kontroli nad kartą przeglądarki.",
   "error.backend.browserSignInUnsupported": "Ten zdalny host nie może przyjąć logowania z tego komputera.",

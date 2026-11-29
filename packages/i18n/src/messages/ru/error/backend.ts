@@ -54,6 +54,10 @@ export const messages = {
     "Этой вкладкой браузера управляет другой человек. Повторите попытку, когда он закончит.",
   "error.backend.browserTeachUnavailable": "У этой вкладки браузера нет агента, который может изучить задачу.",
   "error.backend.browserTeachUnsupported": "Этот удалённый хост не поддерживает запись задачи.",
+  "error.backend.browserAnnotateBusy":
+    "Эта вкладка браузера занята. Завершите в ней другую задачу, затем повторите попытку.",
+  "error.backend.browserAnnotateUnavailable": "Вы не можете комментировать страницу в этой вкладке браузера.",
+  "error.backend.browserAnnotateUnsupported": "Этот удалённый хост не поддерживает комментарии на странице.",
   "error.backend.browserUserControlUnsupported": "Этот удалённый хост не поддерживает управление вкладкой браузера.",
   "error.backend.browserSignInUnsupported": "Этот удалённый хост не может принять вход с этого компьютера.",
   "error.backend.browserSignInOpenFailed": "OpenBot не удалось открыть окно входа.",

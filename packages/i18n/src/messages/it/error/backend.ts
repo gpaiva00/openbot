@@ -53,6 +53,10 @@ export const messages = {
   "error.backend.browserTeachBusy": "Un’altra persona controlla questa scheda del browser. Riprova quando ha finito.",
   "error.backend.browserTeachUnavailable": "Questa scheda del browser non ha un agente che può imparare un’attività.",
   "error.backend.browserTeachUnsupported": "Questo host remoto non supporta la registrazione di un’attività.",
+  "error.backend.browserAnnotateBusy":
+    "Questa scheda del browser è occupata. Termina l’altra attività al suo interno, poi riprova.",
+  "error.backend.browserAnnotateUnavailable": "Non puoi commentare la pagina in questa scheda del browser.",
+  "error.backend.browserAnnotateUnsupported": "Questo host remoto non supporta i commenti su una pagina.",
   "error.backend.browserUserControlUnsupported":
     "Questo host remoto non supporta il controllo di una scheda del browser.",
   "error.backend.browserSignInUnsupported": "Questo host remoto non può ricevere un accesso da questo computer.",
