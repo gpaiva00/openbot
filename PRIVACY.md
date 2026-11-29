@@ -153,7 +153,9 @@ or text of the element, and the note that the user wrote. The text file has no f
 picture shows what the page shows, which can include text that is typed in a field. A discarded
 comment is sent to nobody. The comments and their replies are saved on the computer in its local
 database, for the agent and the page, until the person removes them or deletes the agent. The saved
-page address has no query and no hash.
+page address has no query and no hash. A saved comment also has an anchor: a short path of tag names
+and ids in the page, and a relative point inside that element. The anchor has no text and no field
+value. The page reads it again to put the marker in its place after a layout change.
 When a request needs where the user is, an agent can ask for the user's location with a card in the
 chat. Nothing is sent until a person answers the card. An agent cannot ask in a channel or an external
 chat. On the mobile app, **Share once** reads the phone's location (latitude, longitude, accuracy and

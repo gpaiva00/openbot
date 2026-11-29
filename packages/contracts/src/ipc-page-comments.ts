@@ -63,6 +63,7 @@ export interface PageCommentTarget {
   y: number;
   role: string | null;
   name: string | null;
+  anchor: string | null;
 }
 
 export interface PageCommentChange {

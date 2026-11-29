@@ -1,3 +1,4 @@
+import type { BrowserAnnotateState } from "@openbot/contracts/ipc";
 import {
   type BrowserAnnotatePin,
   type BrowserAnnotateResult,
@@ -75,6 +76,7 @@ import { acceptEmpty, decodeVoid } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
 import {
   parseBrowserAnnotateRemove,
+  parseBrowserAnnotateScroll,
   parseBrowserAnnotateStop,
   parseBrowserBounds,
   parseBrowserNavigate,
@@ -128,8 +130,10 @@ export interface BrowserIpcDependencies {
     | "stopTeach"
     | "startAnnotate"
     | "annotatePins"
+    | "annotateState"
     | "removeAnnotatePin"
     | "stopAnnotate"
+    | "scrollToComment"
     | "listTabs"
     | "getDisplayState"
     | "getControlState"
@@ -484,6 +488,15 @@ export function browserIpcHandlers({
             annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.pins, decodeBrowserAnnotatePins, { tabId }),
         }),
       ),
+      listAnnotateState: payloadHandler(stringPayload("tabId"), (tabId) =>
+        routeToServer<BrowserAnnotateState>(remoteServers.activeServerId, {
+          local: () => browser.annotateState(tabId, { kind: "local" }),
+          remote: async (serverId) => ({
+            pins: await annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.pins, decodeBrowserAnnotatePins, { tabId }),
+            comments: [],
+          }),
+        }),
+      ),
       removeAnnotatePin: payloadHandler(parseBrowserAnnotateRemove, (input) =>
         routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
           local: () => browser.removeAnnotatePin(input.tabId, input.pinId, { kind: "local" }),
@@ -496,6 +509,12 @@ export function browserIpcHandlers({
           local: () => runCauseEffect(browser.stopAnnotate(input.tabId, { kind: "local" }, input.save)),
           remote: (serverId) =>
             annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.stop, decodeBrowserAnnotateResult, input),
+        }),
+      ),
+      scrollToAnnotateComment: payloadHandler(parseBrowserAnnotateScroll, (input) =>
+        routeToServer<void>(remoteServers.activeServerId, {
+          local: () => browser.scrollToComment(input.tabId, input.commentId),
+          remote: () => undefined,
         }),
       ),
       listTabs: handler(() =>

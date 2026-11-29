@@ -22,7 +22,7 @@ const MAIN_ID = 1;
 const OVERLAY_ID = 2;
 
 const PAGE = { agentId: "chief", page: "https://shop.example/orders" };
-const PIN = { ...PAGE, x: 12.5, y: 640, role: "button", name: "Buy 界" };
+const PIN = { ...PAGE, x: 12.5, y: 640, role: "button", name: "Buy 界", anchor: null };
 const AGENT: AgentSummary = {
   id: "chief",
   provider: "codex",
@@ -78,6 +78,7 @@ function register(options: RegisterOptions = {}) {
   const current = options.comment === undefined ? COMMENT : options.comment;
   const { pageComments } = pageCommentIpcHandlers({
     pageComments: {
+      savedMarkers: () => [],
       create: (target, text) => {
         created.push({ target, text });
         return Effect.succeed(COMMENT);
@@ -115,6 +116,7 @@ function register(options: RegisterOptions = {}) {
     browser: {
       annotatePin: () => (options.pin === undefined ? PIN : options.pin),
       annotatePage: () => (options.page === undefined ? PAGE : options.page),
+      removeAnnotatePin: () => [],
     },
     agents: {
       requireAgent: (agentId) => {

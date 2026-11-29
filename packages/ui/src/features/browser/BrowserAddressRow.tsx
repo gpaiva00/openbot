@@ -21,6 +21,7 @@ import {
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createStore, createUniqueId, flush, Show } from "solid-js";
+import { BrowserCommentButton } from "./BrowserCommentButton";
 import { BrowserPageMenu } from "./BrowserPageMenu";
 import { BrowserProfileDot } from "./BrowserProfileColor";
 import { BrowserOwnerIcon } from "./BrowserTabIcon";
@@ -373,6 +374,7 @@ export function BrowserAddressRow(props: {
           </span>
         )}
       </Show>
+      <Show when={props.view.comments}>{(comments) => <BrowserCommentButton comments={comments()} />}</Show>
       <BrowserPageMenu view={props.view} narrow={props.narrow} onNewTab={props.onNewTab} />
     </div>
   );

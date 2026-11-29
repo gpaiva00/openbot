@@ -1479,6 +1479,7 @@ export async function createApplicationServices({
     const agent = store.get(agentId);
     return agent === undefined || agentMemoryEnabled(agent);
   };
+  const pageComments = new PageCommentStore({ database: store.database });
   const browser = new BrowserHost(mainWindow, store.downloadsRoot, join(app.getPath("userData"), BROWSER_STATE_FILE), {
     memoryLow: () => (hostMemory?.level() ?? "ok") !== "ok",
     memoryCritical: () => hostMemory?.level() === "critical",
@@ -1491,6 +1492,7 @@ export async function createApplicationServices({
     agentChat: (threadId) => browserAgentChat(store, agentThreads, threadId),
     profileProxy: (profileId) => browserProxyConnection(browserProxyStore, browserProxyCipher, profileId),
     onProxyStatusChanged: () => browserProxyStatusChanged(),
+    annotateMarkers: (agentId, page) => pageComments.savedMarkers(agentId, page),
     computerExit: (memberId) => browserEgress.exit(memberId),
     quitShortcut: (input) => windows.handleQuitShortcut(mainWindow, input),
     pagePreload: join(__dirname, "../preload/browserPage.cjs"),
@@ -1555,36 +1557,46 @@ export async function createApplicationServices({
     load: loadBrowserCommentRenderer,
     forwardShortcut: (input) => windows.handleQuitShortcut(mainWindow, input) || browser.forwardDockShortcut(input),
     locate: (tabId, pinId) => browser.annotateCard(tabId, pinId, { kind: "local" }),
+    locatePreview: (tabId, commentId) => browser.annotatePreview(tabId, commentId, { kind: "local" }),
+    relocate: (tabId, pinId) => browser.annotatePoint(tabId, pinId, { kind: "local" }),
     allowed: (tabId) => browser.annotateCardAllowed(tabId),
     openCard: (tabId, pinId) => {
       browser.annotateCard(tabId, pinId, { kind: "local" });
     },
     closeCard: (tabId) => browser.closeAnnotateCard(tabId),
+    closePreview: (tabId) => browser.closeAnnotatePreview(tabId),
     focusPage: (tabId) => browser.focusPage(tabId),
   });
   browser.setMainPageListener((page) => {
     browserDock.setPage(page);
     browserComment.setPage(page);
   });
-  const stopAnnotateChanged = browser.onAnnotateChanged((tabId, pins, pinId) =>
-    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateChanged, { tabId, pins, pinId }),
+  const stopAnnotateChanged = browser.onAnnotateChanged((tabId, pins, pinId, comments) =>
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateChanged, { tabId, pins, pinId, comments }),
   );
   const stopAnnotateScroll = browser.onAnnotateScroll((tabId, scroll) => browserComment.setScroll(tabId, scroll));
-  const stopAnnotateEnded = browser.onAnnotateEnded((tabId) => browserComment.endSession(tabId));
+  const stopAnnotateEnded = browser.onAnnotateEnded((tabId) => {
+    browserComment.endSession(tabId);
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateEnded, { tabId });
+  });
   const stopAnnotateCardClosed = browser.onAnnotateCardClosed((tabId) => browserComment.endSession(tabId));
+  const stopAnnotateHover = browser.onAnnotateHover((hover) =>
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateHover, hover),
+  );
   teardown.push(TEARDOWN_ORDER.browserDock, "the browser dock", () => {
     browser.setMainPageListener(null);
     stopAnnotateChanged();
     stopAnnotateScroll();
     stopAnnotateEnded();
     stopAnnotateCardClosed();
+    stopAnnotateHover();
     browserDock.destroy();
   });
   teardown.push(TEARDOWN_ORDER.browserComment, "the browser comment card", () => browserComment.destroy());
-  const pageComments = new PageCommentStore({ database: store.database });
-  const stopPageCommentChanged = pageComments.onChanged((agentId, page) =>
-    sendToRenderer(mainWindow, IPC_ENDPOINTS.pageComments.changed, { agentId, page }),
-  );
+  const stopPageCommentChanged = pageComments.onChanged((agentId, page) => {
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.pageComments.changed, { agentId, page });
+    browser.refreshAnnotateMarkers(agentId, page, pageComments.savedMarkers(agentId, page));
+  });
   teardown.push(TEARDOWN_ORDER.pageComments, "the page comments", stopPageCommentChanged);
   browser.onChanged((tabs, activeTabId) => forwardBrowserDisplayState(LOCAL_SERVER_ID, { tabs, activeTabId }));
   const setupFile = join(app.getPath("userData"), SETUP_FILE);

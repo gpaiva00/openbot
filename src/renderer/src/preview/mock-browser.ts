@@ -1,5 +1,7 @@
 import type {
   AgentEvent,
+  BrowserAnnotateChange,
+  BrowserAnnotateEnded,
   BrowserAnnotatePin,
   BrowserControlState,
   BrowserLiveViewEvent,
@@ -43,9 +45,8 @@ export function createMockBrowser(
   const browserPictureInPictureListeners = new Set<Listener<BrowserPictureInPictureEvent>>();
   const browserWindowListeners = new Set<Listener<BrowserWindowEvent>>();
   const browserWindowModelListeners = new Set<Listener<BrowserWindowModel>>();
-  const browserAnnotateListeners = new Set<
-    Listener<{ tabId: string; pins: BrowserAnnotatePin[]; pinId: string | null }>
-  >();
+  const browserAnnotateListeners = new Set<Listener<BrowserAnnotateChange>>();
+  const browserAnnotateEndedListeners = new Set<Listener<BrowserAnnotateEnded>>();
   let browserWindowModel: BrowserWindowModel | null = null;
   const annotationPins = new Map<string, BrowserAnnotatePin[]>();
 
@@ -122,7 +123,17 @@ export function createMockBrowser(
       browserAnnotateListeners.add(listener);
       return () => browserAnnotateListeners.delete(listener);
     },
+    onAnnotateHover: () => () => {},
+    onAnnotateEnded: (listener) => {
+      browserAnnotateEndedListeners.add(listener);
+      return () => browserAnnotateEndedListeners.delete(listener);
+    },
+    scrollToAnnotateComment: async () => undefined,
     listAnnotatePins: async (tabId) => clone(annotationPins.get(tabId) ?? []),
+    listAnnotateState: async (tabId) => ({
+      pins: clone(annotationPins.get(tabId) ?? []),
+      comments: clone(annotationPins.get(tabId) ?? []).map((pin) => ({ id: pin.id })),
+    }),
     removeAnnotatePin: async ({ tabId, pinId }) => {
       const pins = (annotationPins.get(tabId) ?? []).filter((pin) => pin.id !== pinId);
       annotationPins.set(tabId, pins);
@@ -133,6 +144,7 @@ export function createMockBrowser(
       const pins = annotationPins.get(tabId) ?? [];
       annotationPins.delete(tabId);
       emit(browserAnnotateListeners, { tabId, pins: [], pinId: null });
+      emit(browserAnnotateEndedListeners, { tabId });
       setUserControl(tabId, false);
       const tab = browserTabs.find((entry) => entry.id === tabId);
       if (!save || !tab || !URL.canParse(tab.url)) return { page: null, pins: [], image: null };

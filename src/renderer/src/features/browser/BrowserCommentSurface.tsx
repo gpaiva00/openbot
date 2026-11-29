@@ -1,60 +1,135 @@
-import { BROWSER_COMMENT_LIMITS, type BrowserCommentPresentation } from "@openbot/contracts/ipc";
-import { BrowserCommentCard } from "@openbot/ui/features/browser/BrowserCommentCard";
-import { createSignal, onSettled, Show } from "solid-js";
+import {
+  BROWSER_COMMENT_LIMITS,
+  type BrowserCommentAction,
+  type BrowserCommentComposePresentation,
+  type BrowserCommentPresentation,
+  type BrowserCommentPreviewPresentation,
+  type BrowserCommentThreadPresentation,
+  browserCommentPresentationId,
+  type PageComment,
+} from "@openbot/contracts/ipc";
+import {
+  BrowserCommentComposeCard,
+  BrowserCommentPreviewCard,
+  BrowserCommentThreadCard,
+} from "@openbot/ui/features/browser/BrowserCommentCard";
+import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import { browserCommentPort } from "./browser-comment-port";
+
+function composeOf(presentation: BrowserCommentPresentation | null): BrowserCommentComposePresentation | null {
+  return presentation?.kind === "compose" ? presentation : null;
+}
+
+function threadOf(presentation: BrowserCommentPresentation | null): BrowserCommentThreadPresentation | null {
+  return presentation?.kind === "thread" ? presentation : null;
+}
+
+function previewOf(presentation: BrowserCommentPresentation | null): BrowserCommentPreviewPresentation | null {
+  return presentation?.kind === "preview" ? presentation : null;
+}
 
 export function BrowserCommentSurface() {
   const [presentation, setPresentation] = createSignal<BrowserCommentPresentation | null>(null);
-  const [text, setText] = createSignal("");
+  const [composeText, setComposeText] = createSignal("");
+  const [replyDrafts, setReplyDrafts] = createSignal<Readonly<Record<string, string>>>({});
+  const [editing, setEditing] = createSignal(false);
+  const [editText, setEditText] = createSignal("");
   let received = false;
   let host: HTMLDivElement | undefined;
   let frame = 0;
   let lastHeight = -1;
-  let closedPinId: string | null = null;
+  let lastKey: string | null = null;
 
   function apply(next: BrowserCommentPresentation | null) {
     received = true;
     if (next === null) {
-      closedPinId = null;
-      setText("");
+      lastKey = null;
+      setEditing(false);
       setPresentation(null);
       schedule();
       return;
     }
-    if (closedPinId === next.pinId) return;
-    const current = presentation();
-    if (current?.pinId !== next.pinId) {
-      closedPinId = null;
-      setText(next.text);
+    const key = `${next.kind}:${browserCommentPresentationId(next)}`;
+    if (next.kind === "compose" && (lastKey === null || lastKey !== key)) {
+      setComposeText(next.text);
     }
+    if (next.kind === "thread" && lastKey !== key) {
+      setEditing(false);
+      setEditText(next.comment.text);
+    }
+    lastKey = key;
     setPresentation(next);
     schedule();
   }
 
-  function send(pinId: string, action: "done" | "remove") {
+  function perform(action: BrowserCommentAction) {
     void browserCommentPort()
-      .browserComment.performAction({ type: action, pinId })
+      .browserComment.performAction(action)
       .catch(() => undefined);
-    closedPinId = pinId;
-    setPresentation(null);
   }
 
-  function changeText(value: string) {
+  function close() {
+    lastKey = null;
+    setEditing(false);
+    setPresentation(null);
+    schedule();
+  }
+
+  function changeComposeText(value: string) {
     const next = value.slice(0, BROWSER_COMMENT_LIMITS.text);
-    setText(next);
+    setComposeText(next);
     const current = presentation();
-    if (current)
-      void browserCommentPort()
-        .browserComment.performAction({ type: "text", pinId: current.pinId, text: next })
-        .catch(() => undefined);
+    if (current?.kind === "compose") perform({ type: "text", pinId: current.pinId, text: next });
+  }
+
+  function submitCompose() {
+    const current = presentation();
+    if (current?.kind !== "compose") return;
+    if (composeText().trim().length === 0) {
+      perform({ type: "cancel", pinId: current.pinId });
+    } else {
+      perform({ type: "submit", pinId: current.pinId, text: composeText() });
+    }
+    close();
+  }
+
+  function cancelCompose() {
+    const current = presentation();
+    if (current?.kind === "compose") perform({ type: "cancel", pinId: current.pinId });
+    close();
+  }
+
+  function dismissCompose() {
+    perform({ type: "close" });
+    close();
+  }
+
+  function replyText(comment: PageComment, text: string) {
+    const next = text.slice(0, BROWSER_COMMENT_LIMITS.text);
+    setReplyDrafts((drafts) => ({ ...drafts, [comment.id]: next }));
+  }
+
+  function sendReply(comment: PageComment) {
+    const text = (replyDrafts()[comment.id] ?? "").trim();
+    if (text.length === 0) return;
+    perform({ type: "reply", commentId: comment.id, text });
+    setReplyDrafts((drafts) => ({ ...drafts, [comment.id]: "" }));
+  }
+
+  function saveEdit(comment: PageComment) {
+    const text = editText().trim();
+    if (text.length === 0) return;
+    perform({ type: "edit", commentId: comment.id, text });
+    setEditing(false);
   }
 
   function measure() {
     frame = 0;
-    if (presentation() === null) return;
-    const height =
-      host?.firstElementChild instanceof HTMLElement ? host.firstElementChild.getBoundingClientRect().height : 0;
-    const next = Math.max(0, Math.ceil(height));
+    const current = presentation();
+    if (current === null) return;
+    const card = host?.firstElementChild;
+    const natural = card instanceof HTMLElement ? card.scrollHeight : 0;
+    const next = Math.max(0, Math.ceil(Math.min(natural, current.maxHeight ?? BROWSER_COMMENT_LIMITS.height)));
     if (next === lastHeight) return;
     lastHeight = next;
     void browserCommentPort()
@@ -90,20 +165,64 @@ export function BrowserCommentSurface() {
   return (
     <div class="browser-comment-surface">
       <div class="browser-comment-card-host" ref={(element) => (host = element)}>
-        <Show keyed when={presentation()?.pinId ?? "none"}>
-          {(_pinId) => {
-            const current = presentation();
-            if (!current) return null;
-            return (
-              <BrowserCommentCard
-                label={current.label}
-                text={text()}
-                onText={changeText}
-                onDone={() => send(current.pinId, "done")}
-                onRemove={() => send(current.pinId, "remove")}
-              />
-            );
-          }}
+        <Show when={presentation()}>
+          {(current) => (
+            <Switch>
+              <Match when={composeOf(current())}>
+                {(compose) => (
+                  <BrowserCommentComposeCard
+                    label={compose().label}
+                    text={composeText()}
+                    maxHeight={compose().maxHeight ?? BROWSER_COMMENT_LIMITS.height}
+                    onText={changeComposeText}
+                    onSubmit={submitCompose}
+                    onCancel={cancelCompose}
+                    onClose={dismissCompose}
+                  />
+                )}
+              </Match>
+              <Match when={threadOf(current())}>
+                {(thread) => (
+                  <BrowserCommentThreadCard
+                    comment={thread().comment}
+                    number={thread().number}
+                    agentName={thread().agentName ?? null}
+                    maxHeight={thread().maxHeight ?? BROWSER_COMMENT_LIMITS.height}
+                    reply={replyDrafts()[thread().comment.id] ?? ""}
+                    editing={editing()}
+                    editText={editText()}
+                    onReplyText={(text) => replyText(thread().comment, text)}
+                    onReply={() => sendReply(thread().comment)}
+                    onEditStart={() => {
+                      setEditText(thread().comment.text);
+                      setEditing(true);
+                    }}
+                    onEditText={setEditText}
+                    onEditSave={() => saveEdit(thread().comment)}
+                    onEditCancel={() => setEditing(false)}
+                    onResolve={(resolved) => perform({ type: "resolve", commentId: thread().comment.id, resolved })}
+                    onRemove={() => {
+                      perform({ type: "remove", commentId: thread().comment.id });
+                      close();
+                    }}
+                    onClose={() => {
+                      perform({ type: "close" });
+                      close();
+                    }}
+                  />
+                )}
+              </Match>
+              <Match when={previewOf(current())}>
+                {(preview) => (
+                  <BrowserCommentPreviewCard
+                    comment={preview().comment}
+                    number={preview().number}
+                    maxHeight={preview().maxHeight ?? BROWSER_COMMENT_LIMITS.height}
+                  />
+                )}
+              </Match>
+            </Switch>
+          )}
         </Show>
       </div>
     </div>

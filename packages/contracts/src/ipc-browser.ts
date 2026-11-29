@@ -92,10 +92,42 @@ export interface BrowserAnnotateResult {
   image: string | null;
 }
 
+export interface BrowserAnnotateComment {
+  id: string;
+}
+
+export interface BrowserAnnotateState {
+  pins: BrowserAnnotatePin[];
+  comments: BrowserAnnotateComment[];
+}
+
 export interface BrowserAnnotateChange {
   tabId: string;
   pins: BrowserAnnotatePin[];
   pinId: string | null;
+  comments?: BrowserAnnotateComment[];
+}
+
+export interface BrowserAnnotateEnded {
+  tabId: string;
+}
+
+export interface BrowserAnnotateMarker {
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+  anchor?: string | null;
+}
+
+export interface BrowserAnnotateHover {
+  tabId: string;
+  commentId: string | null;
+}
+
+export interface BrowserAnnotateScrollInput {
+  tabId: string;
+  commentId: string;
 }
 
 export type BrowserImageMode = "auto" | "always" | "never";

@@ -5,6 +5,7 @@ import {
   BROWSER_CONTROL_ACTIONS,
   BROWSER_CONTROL_DETAIL_ACTIONS,
   type BrowserAnnotateRemoveInput,
+  type BrowserAnnotateScrollInput,
   type BrowserAnnotateStopInput,
   type BrowserBounds,
   type BrowserControlSession,
@@ -77,6 +78,14 @@ export function parseBrowserAnnotateRemove(value: unknown): BrowserAnnotateRemov
   return {
     tabId: requireString(value.tabId, "tabId"),
     pinId: requireString(value.pinId, "pinId"),
+  };
+}
+
+export function parseBrowserAnnotateScroll(value: unknown): BrowserAnnotateScrollInput {
+  if (!isObject(value)) throw new Error("Invalid browser annotate request.");
+  return {
+    tabId: requireString(value.tabId, "tabId"),
+    commentId: requireString(value.commentId, "commentId"),
   };
 }
 

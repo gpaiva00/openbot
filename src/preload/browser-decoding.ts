@@ -4,8 +4,12 @@ import {
   BROWSER_CONTROL_ACTIONS,
   BROWSER_CONTROL_DETAIL_ACTIONS,
   type BrowserAnnotateChange,
+  type BrowserAnnotateComment,
+  type BrowserAnnotateEnded,
+  type BrowserAnnotateHover,
   type BrowserAnnotatePin,
   type BrowserAnnotateResult,
+  type BrowserAnnotateState,
   type BrowserBounds,
   type BrowserControlSession,
   type BrowserControlState,
@@ -277,7 +281,7 @@ export function decodeBrowserTeachSteps(value: unknown): BrowserTeachStep[] {
 }
 
 export function decodeBrowserAnnotatePins(value: unknown): BrowserAnnotatePin[] {
-  return annotatePins(value);
+  return annotatePins(value, 201);
 }
 
 export function decodeBrowserAnnotateResult(value: unknown): BrowserAnnotateResult {
@@ -285,17 +289,38 @@ export function decodeBrowserAnnotateResult(value: unknown): BrowserAnnotateResu
   return { page: annotatePage(result.page), pins: annotatePins(result.pins), image: annotateImage(result.image) };
 }
 
+export function decodeBrowserAnnotateState(value: unknown): BrowserAnnotateState {
+  const state = decodeRecord(value, "browser annotate state");
+  return { pins: annotatePins(state.pins, 20), comments: annotateComments(state.comments) };
+}
+
 export function decodeBrowserAnnotateChange(value: unknown): BrowserAnnotateChange {
   const change = decodeRecord(value, "browser annotate change");
   return {
     tabId: requiredString(change, "tabId"),
-    pins: annotatePins(change.pins),
+    pins: annotatePins(change.pins, 1),
     pinId: nullableString(change, "pinId"),
+    ...(change.comments === undefined ? {} : { comments: annotateComments(change.comments) }),
   };
 }
 
-function annotatePins(value: unknown): BrowserAnnotatePin[] {
-  if (!Array.isArray(value) || value.length > BROWSER_ANNOTATE_MAX_PINS) {
+export function decodeBrowserAnnotateHover(value: unknown): BrowserAnnotateHover {
+  const hover = decodeRecord(value, "browser annotate hover");
+  return { tabId: requiredString(hover, "tabId"), commentId: nullableString(hover, "commentId") };
+}
+
+export function decodeBrowserAnnotateEnded(value: unknown): BrowserAnnotateEnded {
+  const ended = decodeRecord(value, "browser annotate ended");
+  return { tabId: requiredString(ended, "tabId") };
+}
+
+function annotateComments(value: unknown): BrowserAnnotateComment[] {
+  if (!Array.isArray(value) || value.length > 200) throw new Error("Invalid browser annotate comments.");
+  return value.map((entry) => ({ id: requiredString(decodeRecord(entry, "browser annotate comment"), "id") }));
+}
+
+function annotatePins(value: unknown, maximum = BROWSER_ANNOTATE_MAX_PINS): BrowserAnnotatePin[] {
+  if (!Array.isArray(value) || value.length > maximum) {
     throw new Error("Invalid browser annotate pins.");
   }
   return value.map((entry) => {

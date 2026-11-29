@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import type { BrowserCommentAction, BrowserCommentPresentation } from "@openbot/contracts/ipc";
-import { BROWSER_COMMENT_LIMITS, BROWSER_COMMENT_WIDTH, IPC_ENDPOINTS } from "@openbot/contracts/ipc";
+import {
+  BROWSER_COMMENT_LIMITS,
+  BROWSER_COMMENT_WIDTH,
+  browserCommentPresentationId,
+  IPC_ENDPOINTS,
+} from "@openbot/contracts/ipc";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Schema, Semaphore } from "effect";
 import { type BrowserWindow, type Input, type Rectangle, type WebContents, WebContentsView } from "electron";
@@ -35,10 +40,13 @@ export interface BrowserCommentOverlayOptions {
   preloadPath: string;
   load: (contents: WebContents) => Promise<void>;
   forwardShortcut: (input: Input) => boolean;
-  locate: (tabId: string, pinId: string) => BrowserCommentLocation | null;
+  locate: (tabId: string, id: string) => BrowserCommentLocation | null;
+  locatePreview: (tabId: string, commentId: string) => BrowserCommentLocation | null;
+  relocate: (tabId: string, id: string) => BrowserCommentLocation | null;
   allowed: (tabId: string) => boolean;
-  openCard: (tabId: string, pinId: string) => void;
+  openCard: (tabId: string, id: string) => void;
   closeCard: (tabId: string) => void;
+  closePreview: (tabId: string) => void;
   focusPage: (tabId: string) => void;
 }
 
@@ -85,12 +93,12 @@ export class BrowserCommentOverlay {
   #loaded = false;
   #presentation: BrowserCommentPresentation | null = null;
   #location: BrowserCommentLocation | null = null;
+  #floating = false;
   #page: BrowserMainPage | null = null;
   #scroll: BrowserCommentScroll = { x: 0, y: 0 };
   #scrollKnown = false;
   #height = INITIAL_HEIGHT;
   #focused = false;
-  #closedPinId: string | null = null;
   #destroyed = false;
 
   constructor(options: BrowserCommentOverlayOptions) {
@@ -108,7 +116,8 @@ export class BrowserCommentOverlay {
   }
 
   get presentation(): BrowserCommentPresentation | null {
-    return this.#presentation;
+    const presentation = this.#presentation;
+    return presentation ? { ...presentation, maxHeight: this.#maxHeight() } : null;
   }
 
   readonly publish = Effect.fn("BrowserCommentOverlay.publish")(function* (
@@ -117,51 +126,59 @@ export class BrowserCommentOverlay {
   ): Effect.fn.Return<void, BrowserCommentOverlayFailed> {
     if (this.#destroyed) return;
     if (presentation === null) {
-      this.#closedPinId = null;
       this.#clear();
       return;
     }
-    if (this.#closedPinId === presentation.pinId) return;
-    this.#closedPinId = null;
     if (!this.#options.allowed(presentation.tabId)) {
       this.#clear();
       return;
     }
     if (isDeepStrictEqual(this.#presentation, presentation) && this.#view) return;
     const previous = this.#presentation;
-    const sameOpening =
-      previous?.tabId === presentation.tabId &&
-      previous.pinId === presentation.pinId &&
-      previous.label === presentation.label;
-    if (sameOpening && this.#view && this.#loaded) {
-      this.#presentation = presentation;
+    const targetId = browserCommentPresentationId(presentation);
+    const preview = presentation.kind === "preview";
+    const sameCard =
+      previous !== null &&
+      previous.tabId === presentation.tabId &&
+      browserCommentPresentationId(previous) === targetId &&
+      previous.kind !== "preview" &&
+      !preview;
+    this.#presentation = presentation;
+    this.#floating = presentation.kind === "thread" && presentation.floating === true;
+    if (sameCard && this.#view) {
+      if (this.#loaded) this.#sendPresentation(this.#view, presentation);
+      this.#sync();
       return;
     }
-    const sameCard =
-      previous?.tabId === presentation.tabId && previous.pinId === presentation.pinId && this.#location !== null;
-    const location = sameCard ? this.#location : this.#options.locate(presentation.tabId, presentation.pinId);
-    this.#presentation = presentation;
+    if (previous?.kind === "preview" && !preview) this.#options.closePreview(previous.tabId);
+    const location = preview
+      ? this.#options.locatePreview(presentation.tabId, targetId)
+      : this.#floating
+        ? null
+        : this.#options.locate(presentation.tabId, targetId);
     this.#location = location;
-    if (!sameCard) {
-      this.#scroll = { x: 0, y: 0 };
-      this.#scrollKnown = false;
-      this.#focused = false;
-    }
-    if (!location) {
-      this.#options.closeCard(presentation.tabId);
+    this.#scroll = { x: 0, y: 0 };
+    this.#scrollKnown = false;
+    this.#focused = false;
+    if (!location && !this.#floating) {
+      if (preview) this.#options.closePreview(presentation.tabId);
+      else this.#options.closeCard(presentation.tabId);
       this.#sync();
       return;
     }
     yield* this.#ensureView();
-    if (!sameCard) this.#options.openCard(presentation.tabId, presentation.pinId);
+    if (!preview && !this.#floating) this.#options.openCard(presentation.tabId, targetId);
     const view = this.#view;
-    if (view && this.#loaded) sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.presentation, presentation);
+    if (view && this.#loaded) this.#sendPresentation(view, presentation);
     this.#sync();
   }).bind(this);
 
   setPage(page: BrowserMainPage | null): void {
     if (this.#destroyed) return;
     this.#page = page;
+    const view = this.#view;
+    const presentation = this.#presentation;
+    if (view && presentation && this.#loaded) this.#sendPresentation(view, presentation);
     this.#sync();
   }
 
@@ -169,9 +186,21 @@ export class BrowserCommentOverlay {
     if (this.#destroyed || this.#presentation?.tabId !== tabId) return;
     const known = this.#scrollKnown;
     const previous = this.#scroll;
+    const previousLocation = this.#location;
     this.#scroll = scroll;
     this.#scrollKnown = true;
-    if (known && previous.x === scroll.x && previous.y === scroll.y) return;
+    const presentation = this.#presentation;
+    let moved = false;
+    if (presentation && !this.#floating) {
+      const relocated = this.#options.relocate(presentation.tabId, browserCommentPresentationId(presentation));
+      moved =
+        (relocated === null) !== (previousLocation === null) ||
+        (relocated !== null &&
+          previousLocation !== null &&
+          (previousLocation.point.x !== relocated.point.x || previousLocation.point.y !== relocated.point.y));
+      this.#location = relocated;
+    }
+    if (known && previous.x === scroll.x && previous.y === scroll.y && !moved) return;
     this.#sync();
   }
 
@@ -185,16 +214,12 @@ export class BrowserCommentOverlay {
 
   endSession(tabId: string): void {
     if (this.#destroyed || this.#presentation?.tabId !== tabId) return;
-    this.#closedPinId = null;
     this.#clear();
   }
 
   performAction(action: BrowserCommentAction): void {
     if (this.#destroyed) return;
     sendToRenderer(this.#options.mainWindow, IPC_ENDPOINTS.browserComment.action, action);
-    if (action.type === "text") return;
-    this.#closedPinId = action.pinId;
-    this.#clear();
   }
 
   destroy(): void {
@@ -202,6 +227,7 @@ export class BrowserCommentOverlay {
     this.#destroyed = true;
     this.#presentation = null;
     this.#location = null;
+    this.#floating = false;
     this.#page = null;
     const view = this.#view;
     if (view) this.#dropView(view);
@@ -218,8 +244,7 @@ export class BrowserCommentOverlay {
         );
         if (this.#view === view && !view.webContents.isDestroyed()) this.#loaded = true;
         const presentation = this.#presentation;
-        if (presentation && this.#loaded)
-          sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.presentation, presentation);
+        if (presentation && this.#loaded) this.#sendPresentation(view, presentation);
       }),
     );
   });
@@ -268,11 +293,16 @@ export class BrowserCommentOverlay {
 
   #clear(): void {
     const tabId = this.#presentation?.tabId;
+    const preview = this.#presentation?.kind === "preview";
     this.#presentation = null;
     this.#location = null;
+    this.#floating = false;
     this.#scroll = { x: 0, y: 0 };
     this.#scrollKnown = false;
-    if (tabId) this.#options.closeCard(tabId);
+    if (tabId) {
+      if (preview) this.#options.closePreview(tabId);
+      else this.#options.closeCard(tabId);
+    }
     if (this.#focused) {
       this.#focused = false;
       if (tabId) this.#options.focusPage(tabId);
@@ -283,12 +313,33 @@ export class BrowserCommentOverlay {
     this.#sync();
   }
 
+  #floatingLocation(): BrowserCommentLocation | null {
+    const page = this.#page;
+    if (!page) return null;
+    const zoom = page.zoomFactor > 0 ? page.zoomFactor : 1;
+    return { point: { x: this.#scroll.x + page.bounds.width / zoom, y: this.#scroll.y + 16 / zoom } };
+  }
+
+  #maxHeight(): number {
+    const page = this.#page;
+    if (!page) return BROWSER_COMMENT_LIMITS.height;
+    const zoom = page.zoomFactor > 0 ? page.zoomFactor : 1;
+    return Math.max(0, Math.min(BROWSER_COMMENT_LIMITS.height, Math.floor((page.bounds.height / zoom) * 0.6)));
+  }
+
+  #sendPresentation(view: WebContentsView, presentation: BrowserCommentPresentation): void {
+    sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.presentation, {
+      ...presentation,
+      maxHeight: this.#maxHeight(),
+    });
+  }
+
   #sync(): void {
     const window = this.#options.mainWindow;
     const view = this.#view;
     const page = this.#page;
     const presentation = this.#presentation;
-    const location = this.#location;
+    const location = this.#floating ? this.#floatingLocation() : this.#location;
     const layout =
       !this.#destroyed &&
       presentation &&
@@ -299,6 +350,7 @@ export class BrowserCommentOverlay {
         ? browserCommentLayout(page, location.point, this.#scroll, this.#height)
         : null;
     const visible = Boolean(layout && view && this.#loaded && !window.isDestroyed());
+    const wantsFocus = presentation !== null && presentation.kind !== "preview";
     if (!visible || !view || !layout) {
       if (view && !view.webContents.isDestroyed()) view.setVisible(false);
       if (this.#focused) {
@@ -311,7 +363,12 @@ export class BrowserCommentOverlay {
     view.setVisible(true);
     window.contentView.addChildView(view);
     if (page && view.webContents.getZoomFactor() !== page.zoomFactor) view.webContents.setZoomFactor(page.zoomFactor);
-    if (!this.#focused && !window.isDestroyed()) {
+    if (!wantsFocus && this.#focused) {
+      this.#focused = false;
+      if (presentation) this.#options.focusPage(presentation.tabId);
+      return;
+    }
+    if (wantsFocus && !this.#focused && !window.isDestroyed()) {
       this.#focused = true;
       view.webContents.focus();
     }

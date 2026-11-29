@@ -110,6 +110,47 @@ export const MacWindowControls: Story = { args: { macWindowControls: true } };
 
 export const Loading: Story = { args: { activeTab: tabs[2] } };
 
+export const PageComments: Story = {
+  args: {
+    comments: {
+      active: false,
+      unresolvedCount: 2,
+      rows: [
+        {
+          id: "comment-1",
+          number: 1,
+          text: "Put the count next to the title.",
+          state: "draft",
+          replies: 0,
+          onPage: true,
+        },
+        {
+          id: "comment-2",
+          number: 2,
+          text: "The last answer is missing.",
+          state: "sent",
+          replies: 2,
+          onPage: false,
+        },
+      ],
+      onToggle: fn(),
+      onSelect: fn(),
+    },
+  },
+};
+
+export const PageCommentsActive: Story = {
+  args: {
+    ...PageComments.args,
+    comments: PageComments.args?.comments
+      ? {
+          ...PageComments.args.comments,
+          active: true,
+        }
+      : undefined,
+  },
+};
+
 function StoryDock(props: { island: BrowserDockIsland; working: boolean }) {
   const [answered, setAnswered] = createSignal(false);
   const answer = async () => {

@@ -38,6 +38,23 @@ export interface BrowserAnnotateBarProps {
   onClose: () => void;
 }
 
+export interface BrowserCommentRow {
+  id: string;
+  number: number;
+  text: string;
+  state: "draft" | "sent" | "resolved";
+  replies: number;
+  onPage: boolean;
+}
+
+export interface BrowserCommentsProps {
+  active: boolean;
+  unresolvedCount: number;
+  rows: readonly BrowserCommentRow[];
+  onToggle: () => void;
+  onSelect: (commentId: string) => void;
+}
+
 export interface BrowserFullViewProps {
   open: boolean;
   pane?: boolean | undefined;
@@ -79,6 +96,7 @@ export interface BrowserFullViewProps {
   shortcuts?: BrowserShortcutPlatform | undefined;
   teach?: BrowserTeachBarProps | undefined;
   annotate?: BrowserAnnotateBarProps | undefined;
+  comments?: BrowserCommentsProps | undefined;
   dock?: JSX.Element;
   dialogs?: JSX.Element;
 }

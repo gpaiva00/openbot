@@ -54,3 +54,132 @@ html[data-surface="browser-comment"] #root {
   justify-content: flex-end;
   gap: var(--openbot-space-1);
 }
+
+.browser-comment-thread {
+  max-height: 60vh;
+}
+
+.browser-comment-thread-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--openbot-space-1);
+}
+
+.browser-comment-number {
+  min-width: 1.5em;
+  color: var(--openbot-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.browser-comment-author {
+  overflow: hidden;
+  flex: 1;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-comment-time {
+  flex: none;
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-xs);
+}
+
+.browser-comment-thread-scroll {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  overflow-y: auto;
+}
+
+.browser-comment-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.browser-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browser-comment-reply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-0-5);
+  padding-inline-start: var(--openbot-space-2);
+  border-inline-start: 2px solid var(--openbot-border);
+}
+
+.browser-comment-reply-head {
+  display: flex;
+  align-items: center;
+  gap: var(--openbot-space-1);
+}
+
+.browser-comment-reply-box {
+  flex: none;
+}
+
+.browser-comment-preview {
+  pointer-events: none;
+}
+
+.browser-comment-preview-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.browser-comment-preview-replies {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-xs);
+}
+
+.browser-comment-reply-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--openbot-space-1);
+}
+
+.browser-comment-reply-box .browser-comment-input {
+  min-width: 0;
+  flex: 1;
+}
+
+.browser-comment-compose {
+  overflow-y: auto;
+}
+
+.browser-comment-thread {
+  overflow: hidden;
+}
+
+.browser-comment-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  padding: var(--openbot-space-2);
+  border: 1px solid var(--openbot-danger-border);
+  border-radius: var(--openbot-radius-control);
+  background: var(--openbot-danger-soft);
+}
+
+.browser-comment-confirm-text {
+  font-size: var(--openbot-text-sm);
+}
+
+.browser-comment-confirm-title {
+  font-size: var(--openbot-text-sm);
+}

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type {
   BrowserActionHistoryEntry,
-  BrowserAnnotatePin,
   BrowserDiagnosticEntry,
   BrowserEnvironment,
   BrowserFocus,
@@ -18,7 +17,13 @@ import { redactText } from "@openbot/logging";
 import { Deferred, Effect, Exit, Fiber, Option, Scope, Semaphore } from "effect";
 import type { NativeImage, WebContents } from "electron";
 import type { BrowserAnnotateRect } from "./browser-annotate";
-import { annotateMarkersScript } from "./browser-annotate-markers";
+import {
+  annotateAnchorsScript,
+  annotateMarkersScript,
+  annotateScrollScript,
+  type BrowserAnnotateDrawMarker,
+  type BrowserAnnotateResolveEntry,
+} from "./browser-annotate-markers";
 import {
   BROWSER_CARD_FIELDS,
   type BrowserCardField,
@@ -109,6 +114,12 @@ import { BROWSER_VALUE_TOO_LARGE } from "./model-text-limit";
 import type { VaultCardSecret } from "./vault-items";
 
 export const SNAPSHOT_NAVIGATED_MESSAGE = "Page navigated during the browser snapshot. Take a fresh snapshot.";
+
+interface BrowserAnnotatePoint {
+  id: string;
+  x: number;
+  y: number;
+}
 
 const ACTION_TIMEOUT_MS = 10_000;
 const WAIT_TIMEOUT_MS = 30_000;
@@ -2851,14 +2862,57 @@ export class BrowserCdpEngine {
 
   readonly showAnnotatePins = Effect.fn("BrowserCdp.showAnnotatePins")(function* (
     this: BrowserCdpEngine,
-    pins: readonly BrowserAnnotatePin[],
+    pins: readonly BrowserAnnotateDrawMarker[],
     outline: BrowserAnnotateRect | null = null,
+    color = "#2563eb",
   ): Effect.fn.Return<void, BrowserOperationError> {
     yield* this.#leaseEffect((send) =>
       Effect.gen({ self: this }, function* () {
         const contextId = yield* automationContextId(send);
         yield* send("Runtime.evaluate", {
-          expression: annotateMarkersScript(pins, outline),
+          expression: annotateMarkersScript(pins, outline, color),
+          contextId,
+          returnByValue: true,
+        });
+      }),
+    );
+  });
+
+  readonly resolveAnnotateAnchors = Effect.fn("BrowserCdp.resolveAnnotateAnchors")(function* (
+    this: BrowserCdpEngine,
+    entries: readonly BrowserAnnotateResolveEntry[],
+  ): Effect.fn.Return<(BrowserAnnotatePoint | null)[], BrowserOperationError> {
+    return yield* this.#leaseEffect((send) =>
+      Effect.gen({ self: this }, function* () {
+        const contextId = yield* automationContextId(send);
+        const read = yield* send("Runtime.evaluate", {
+          expression: annotateAnchorsScript(entries),
+          contextId,
+          returnByValue: true,
+        });
+        const value = recordValue(read.result)?.value;
+        if (!Array.isArray(value)) return entries.map(() => null);
+        return value.map((item) => {
+          if (!isRecord(item)) return null;
+          const id = stringValue(item.id);
+          const x = numberValue(item.x);
+          const y = numberValue(item.y);
+          return id && Number.isFinite(x) && Number.isFinite(y) ? { id, x, y } : null;
+        });
+      }),
+    );
+  });
+
+  readonly scrollAnnotateComment = Effect.fn("BrowserCdp.scrollAnnotateComment")(function* (
+    this: BrowserCdpEngine,
+    x: number,
+    y: number,
+  ): Effect.fn.Return<void, BrowserOperationError> {
+    yield* this.#leaseEffect((send) =>
+      Effect.gen({ self: this }, function* () {
+        const contextId = yield* automationContextId(send);
+        yield* send("Runtime.evaluate", {
+          expression: annotateScrollScript(x, y),
           contextId,
           returnByValue: true,
         });

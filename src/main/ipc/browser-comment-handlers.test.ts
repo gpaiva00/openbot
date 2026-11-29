@@ -29,6 +29,7 @@ const OVERLAY_ID = 2;
 const OTHER_ID = 3;
 
 const PRESENTATION: BrowserCommentPresentation = {
+  kind: "compose",
   tabId: "tab-1",
   pinId: "pin-1",
   label: "button “Go”",
@@ -97,11 +98,11 @@ describe("browser comment handlers", () => {
     expect(() => call("getPresentation", MAIN_ID)).toThrow("outside the browser comment overlay");
     expect(call("getPresentation", OVERLAY_ID)).toEqual(PRESENTATION);
     call("performAction", OVERLAY_ID, { type: "text", pinId: "pin-1", text: "New text" });
-    call("performAction", OVERLAY_ID, { type: "done", pinId: "pin-1" });
+    call("performAction", OVERLAY_ID, { type: "submit", pinId: "pin-1", text: "New text" });
     call("setHeight", OVERLAY_ID, 180);
     expect(actions).toEqual([
       { type: "text", pinId: "pin-1", text: "New text" },
-      { type: "done", pinId: "pin-1" },
+      { type: "submit", pinId: "pin-1", text: "New text" },
     ]);
     expect(heights).toEqual([180]);
   });
@@ -126,7 +127,7 @@ describe("browser comment handlers", () => {
     expect(() => call("performAction", OVERLAY_ID, { type: "text", pinId: "pin-1", text: "x", extra: 1 })).toThrow(
       "action is invalid",
     );
-    expect(() => call("performAction", OVERLAY_ID, { type: "remove" })).toThrow("action is invalid");
+    expect(() => call("performAction", OVERLAY_ID, { type: "cancel" })).toThrow("action is invalid");
     expect(() => call("setHeight", OVERLAY_ID, 16_385)).toThrow("height is invalid");
     expect(() => call("setHeight", OVERLAY_ID, Number.NaN)).toThrow("height is invalid");
     expect(() => call("setHeight", OVERLAY_ID, Number.POSITIVE_INFINITY)).toThrow("height is invalid");

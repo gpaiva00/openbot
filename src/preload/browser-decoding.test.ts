@@ -13,8 +13,11 @@ import type {
 } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
 import {
+  decodeBrowserAnnotateEnded,
+  decodeBrowserAnnotateHover,
   decodeBrowserAnnotatePins,
   decodeBrowserAnnotateResult,
+  decodeBrowserAnnotateState,
   decodeBrowserBounds,
   decodeBrowserControlState,
   decodeBrowserDisplayState,
@@ -150,6 +153,13 @@ describe("browser decoders", () => {
       decodeBrowserAnnotateResult,
       { page: null, pins: [], image: null } satisfies BrowserAnnotateResult,
     ],
+    ["browser annotate hover", decodeBrowserAnnotateHover, { tabId: "tab-1", commentId: "comment-1" }],
+    [
+      "browser annotate state",
+      decodeBrowserAnnotateState,
+      { pins: annotatePins.slice(0, 1), comments: [{ id: "comment-1" }] },
+    ],
+    ["browser annotate ended", decodeBrowserAnnotateEnded, { tabId: "tab-1" }],
     ["live view frame", decodeBrowserLiveViewEvent, frame],
     [
       "stopped live view",
@@ -259,10 +269,17 @@ describe("browser decoders", () => {
       decodeBrowserAnnotatePins,
       [{ id: "pin-1", x: 0, y: 0, name: "n".repeat(121) }],
     ],
+    ["browser annotate hover with a number comment id", decodeBrowserAnnotateHover, { tabId: "tab-1", commentId: 1 }],
     [
-      "browser annotate list of 21 pins",
+      "browser annotate state with 21 pins",
+      decodeBrowserAnnotateState,
+      { pins: Array.from({ length: 21 }, (_, index) => ({ id: `pin-${index}`, x: 0, y: 0 })), comments: [] },
+    ],
+    ["browser annotate ended without a tab", decodeBrowserAnnotateEnded, {}],
+    [
+      "browser annotate list of 202 pins",
       decodeBrowserAnnotatePins,
-      Array.from({ length: 21 }, (_, index) => ({ id: `pin-${index}`, x: 0, y: 0 })),
+      Array.from({ length: 202 }, (_, index) => ({ id: `pin-${index}`, x: 0, y: 0 })),
     ],
     ["browser annotate result without pins", decodeBrowserAnnotateResult, { page: null, image: null }],
     [

@@ -18,7 +18,7 @@ import {
 
 export interface PageCommentIpcDependencies {
   pageComments: PageCommentOperations;
-  browser: Pick<BrowserHost, "annotatePage" | "annotatePin">;
+  browser: Pick<BrowserHost, "annotatePage" | "annotatePin" | "removeAnnotatePin">;
   agents: Pick<AgentFolders, "requireAgent">;
   mainRendererIds: () => ReadonlySet<number>;
 }
@@ -46,7 +46,10 @@ export function pageCommentIpcHandlers({
         const pin = browser.annotatePin(input.tabId, input.pinId, { kind: "local" });
         if (!pin) throw new Error(sourceText("error.backend.browserAnnotateUnavailable"));
         agents.requireAgent(pin.agentId);
-        return Effect.runPromise(pageComments.create(pin, input.text));
+        return Effect.runPromise(pageComments.create(pin, input.text)).then((comment) => {
+          browser.removeAnnotatePin(input.tabId, input.pinId, { kind: "local" });
+          return comment;
+        });
       }),
       list: authorizedHandler(fromMainRenderer, parsePageCommentList, (_event, input) => {
         const target = browser.annotatePage(input.tabId);

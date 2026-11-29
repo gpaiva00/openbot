@@ -44,6 +44,9 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     startBrowserTeach,
     stopBrowserTeach,
     browserAnnotate,
+    browserPageComments,
+    toggleBrowserComments,
+    selectBrowserComment,
     canAnnotateBrowserPage,
     openBrowserAnnotate,
     closeBrowserAnnotate,
@@ -99,10 +102,21 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     if (await sendCardFiles(message, browserAnnotateFiles(t, capture.result, capture.notes))) return;
     addPageText(`${message}\n\n${browserAnnotateText(t, capture.result, capture.notes)}`);
   }
+  const comments = createMemo(() => {
+    const current = browserPageComments();
+    if (!current) return undefined;
+    return {
+      active: current.active,
+      unresolvedCount: current.unresolvedCount,
+      rows: current.rows,
+      onToggle: () => void toggleBrowserComments(),
+      onSelect: (commentId: string) => void selectBrowserComment(commentId),
+    };
+  });
   const annotate = createMemo(() => {
     const current = browserAnnotate();
     const name = props.agent?.name;
-    if (!current || name === undefined) return undefined;
+    if (!current || name === undefined || props.server?.kind !== "remote") return undefined;
     return {
       agentName: name,
       active: current.phase === "annotating",
@@ -174,6 +188,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       }
       teach={full() ? teach() : undefined}
       annotate={full() ? annotate() : undefined}
+      comments={full() ? comments() : undefined}
       dock={
         <Show when={full()}>
           <BrowserDockAdapter tab={activeBrowserTab()} overlay={!props.runtime && props.server?.kind === "local"} />

@@ -1,5 +1,16 @@
-import type { BrowserAnnotatePin } from "@openbot/contracts/ipc";
 import { BROWSER_ANNOTATE_MARKER_SIZE, type BrowserAnnotateRect } from "./browser-annotate";
+import type { BrowserAnnotateAnchor } from "./browser-annotate-anchor";
+
+export interface BrowserAnnotateDrawMarker {
+  x: number;
+  y: number;
+  label?: string;
+}
+
+export interface BrowserAnnotateResolveEntry {
+  id: string;
+  anchor: BrowserAnnotateAnchor;
+}
 
 const HOST_GLOBAL = "__openbotAnnotateMarkers";
 
@@ -24,7 +35,7 @@ const MARKER_STYLE: readonly (readonly [string, string])[] = [
   ["padding", "0"],
   ["border", "0"],
   ["border-radius", `${BROWSER_ANNOTATE_MARKER_SIZE}px`],
-  ["background", "#e11d48"],
+  ["background", "#2563eb"],
   ["box-shadow", "0 0 0 2px #ffffff"],
   ["color", "#ffffff"],
   ["font", "600 14px/26px system-ui, sans-serif"],
@@ -44,16 +55,17 @@ const OUTLINE_STYLE: readonly (readonly [string, string])[] = [
 ];
 
 export function annotateMarkersScript(
-  pins: readonly BrowserAnnotatePin[],
+  pins: readonly BrowserAnnotateDrawMarker[],
   outline: BrowserAnnotateRect | null = null,
+  color = "#2563eb",
 ): string {
-  const markers = pins.map((pin, index) => ({ x: pin.x, y: pin.y, label: String(index + 1) }));
+  const markers = pins.map((pin, index) => ({ x: pin.x, y: pin.y, label: pin.label ?? String(index + 1) }));
   const shape = outline && { x: outline.x, y: outline.y, width: outline.width, height: outline.height };
   return `(() => {
   const markers = ${JSON.stringify(markers)};
   const outline = ${JSON.stringify(shape)};
   const hostStyle = ${JSON.stringify(HOST_STYLE)};
-  const markerStyle = ${JSON.stringify(MARKER_STYLE)};
+  const markerStyle = ${JSON.stringify(MARKER_STYLE)}.map(([name, value]) => [name, name === "background" ? ${JSON.stringify(color)} : value]);
   const outlineStyle = ${JSON.stringify(OUTLINE_STYLE)};
   const existing = globalThis.${HOST_GLOBAL};
   if (markers.length === 0 && !outline && (!existing || !existing.host)) return true;
@@ -93,6 +105,44 @@ export function annotateMarkersScript(
     element.style.setProperty("top", String(Math.round(marker.y - scrollY - anchor.top - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
     root.appendChild(element);
   }
+  return true;
+})()`;
+}
+
+export function annotateAnchorsScript(entries: readonly BrowserAnnotateResolveEntry[]): string {
+  const input = entries.map((entry) => ({
+    id: entry.id,
+    selector: entry.anchor.selector,
+    fx: entry.anchor.fx,
+    fy: entry.anchor.fy,
+  }));
+  return `(() => {
+  const entries = ${JSON.stringify(input)};
+  return entries.map((entry) => {
+    try {
+      const element = document.querySelector(entry.selector);
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) return null;
+      return {
+        id: entry.id,
+        x: window.scrollX + box.left + box.width * entry.fx,
+        y: window.scrollY + box.top + box.height * entry.fy,
+      };
+    } catch {
+      return null;
+    }
+  });
+})()`;
+}
+
+export function annotateScrollScript(x: number, y: number): string {
+  return `(() => {
+  window.scrollTo({
+    left: Math.max(0, ${x} - window.innerWidth / 2),
+    top: Math.max(0, ${y} - window.innerHeight / 2),
+    behavior: "instant",
+  });
   return true;
 })()`;
 }

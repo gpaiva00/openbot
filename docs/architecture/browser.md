@@ -309,73 +309,108 @@ menu item is not in a channel and not on mobile: a task of many steps on a web p
 phone. `bun scripts/browser-user-control-e2e.ts` covers the recording, and
 `bun run test:team-api-routes` covers the routes.
 
-"Comment on page" (composer `+` menu and the page menu, `browser-annotate-v1`, protocol 10) puts
-numbered pins with notes on a page that a person shows the agent. It needs an agent and also
-`browser-user-control-v1`, and it is not in a channel and not on mobile. The menu item opens the full
-view with an annotate bar above the page (`BrowserAnnotateBar`) and no dock. The bar shows the intro
-and "Start comments" while the tab shows no http(s) page; a tab that already shows one starts at
-once (`startBrowserAnnotate`). `BrowserHost.startAnnotate` gives the agent's tab to the person and
-keeps the pins in memory for that tab, at most 20. It refuses a secret tab, a private tab, a tab
-without an owner agent, a filled card, a page that is not http(s), and a tab that records a task; the
-recording of a task also refuses a tab with comments. Each left press adds one pin, and the page gets
-no press: the host prevents the mouse down, the mouse up and the context menu (`before-mouse-event`,
-`#annotatePress`). A press on a marker opens the card of that marker and adds no pin. The host reads
-the role and the name of the control or element under the press in the CDP automation world, with a 1
-second limit, through open shadow roots and into frames, also frames of another process; a press in a
-live view gives its point in the page's pixels. A press inside a control gives that control's role,
-name and box. Else the element itself gives them: an explicit role, else the tag (`heading`,
-`paragraph`, `image`, `listitem`, `cell`, `region`, `article`, `navigation`, `banner`, `contentinfo`,
-`complementary`, `main`, `form`, `figure`, `table`), else `text` when it has its own text, else
-`section`. A press on `html` or `body`, on a password field, or on a field whose `autocomplete` is a
-password, a one-time code or a card value gives a pin with no role and no name, which reads as a spot
-on the page. A field gives its label, never its value, and another element gives its `aria-label`,
-`aria-labelledby`, `alt`, `title` or `innerText` when it holds no field; key presses are never read; a
-name is scrubbed and cut at 120 characters. A pin's `x` and `y` are document CSS pixels (the press
-point plus the scroll), finite, at least 0 and rounded. The markers and the hover outline are a
-closed shadow root with `aria-hidden` and no pointer events, drawn in the automation world, so the
-page's own world cannot read them. A marker shows the position of its pin plus 1, and a removed pin
-renumbers the others.
+"Comment on page" (composer `+` menu, the page menu and the comment button of the address row,
+`browser-annotate-v1`) puts numbered comments with notes on a page that a person shows the agent. It
+needs an agent and also `browser-user-control-v1`, and it is not in a channel and not on mobile. It
+is local only in this stage: on a remote server and in the web client the earlier bar and its flow
+stay as they are.
+For a local tab, the address row has a comment toggle with `aria-pressed` and a small chevron menu
+before the page menu. A blue dot marks a page with unresolved comments. The toggle turns the mode on
+and off. The chevron menu opens the comments of this page: number, the first line of the text, the
+state and the reply count. Resolved comments stay in a collapsed group. A press on a row turns the
+mode on, scrolls the page to the marker and opens its thread card. The composer `+` item and the page
+menu item turn the mode on too. A tab with no http(s) page opens the full view with the mode waiting,
+and the mode starts when the tab first shows an http(s) page. There is no bar above a local page and
+the page keeps its full height.
 
-The pins end with the control of the tab, with a new document, and with a new origin or path in the
-same document; a change of only the query or the hash keeps them. Only the holder that started the
-comments can read the pins, remove one and end them: another person reads no pin, removes nothing and
-gets `{ page: null, pins: [], image: null }`. The notes (at most 2,000 characters) live only in the
-client, which reads the pins from the host every 500 ms (`listAnnotatePins`) and sends no note before
-the send. `stopAnnotate` with `save` gives the tab back and answers `{ page, pins, image }`. `image`
-is a `data:image/png;base64,` URL of the visible part of the page, not of the full page, at CSS
-pixels and with the markers, with a 10 second limit; a pin outside the visible part is not in the
-picture. A longer data URL is scaled down in up to 16 steps to at most 1,400,000 characters, because
-a JSON frame is at most 2 MiB, and a picture that still does not fit is null. A secret tab, a filled
-card and a shown secret give no picture. `page` is the http(s)
-URL without credentials, query and hash. On Send the client sends one short user message
-(`browser.annotate.message`) with the picture `page-comments.png` and the text file
-`page-comments.txt` (`browser-annotate-message.ts`, `sendCardFiles`): the page, then one line for each
-pin with its number, the role and the name, and the note. It closes the full view so that the chat
-shows. A Send with no note in any pin shows a toast and sends nothing, and a stop with no pin shows a
-toast. A discarded comment is sent to nobody, and when the chat cannot send, the text goes to the
-draft. The host keeps no pin after the stop. The mode also ends when the person opens another agent's
-chat. The routes are `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`), `/pins`
-(`{ tabId }`, answers `{ pins }`), `/remove` (`{ tabId, pinId }`, answers `{ pins }`) and `/stop`
-(`{ tabId, save }`); the IPC endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin` and
-`stopAnnotate` mirror them. `bun scripts/browser-user-control-e2e.ts` covers the comments, and
-`bun run test:team-api-routes` covers the routes.
+`BrowserHost.startAnnotate` gives the agent's tab to the person. It refuses a secret tab, a private
+tab, a tab without an owner agent, a filled card, a page that is not http(s), and a tab that records
+a task; the recording of a task also refuses a tab with comments. A local session holds the saved
+markers of the page (at most 200) and one unsaved pin. The main process gives it the saved markers
+when the session starts, when `PageCommentStore` changes for the agent and page, and after a
+navigation inside the session. The renderer never supplies a marker position. A new path loads the
+markers of the new page; a new document does the same; a change of only the query or the hash keeps
+the session and its markers. A resolved comment has no marker.
 
-A comment becomes a saved row when the person adds a note to a live pin (`PageComment`, tables
+Each left press adds one pin, and the page gets no press: the host prevents the mouse down, the mouse
+up and the context menu (`before-mouse-event`, `#annotatePress`). The press gives the role and the
+name of the control or element under it, as in the earlier flow. A local session has at most one
+unsaved pin: a press elsewhere moves that pin and keeps its text. A press on a saved marker reports
+`annotateChanged` with the comment id and adds no pin. The local change event and the local state
+answer give `pins` as the one unsaved pin, and `comments` as the saved comments that are on the page
+now. A hover on a saved marker reports `annotateHover` with its comment id, and a hover off the
+markers reports null. A remote holder has no hover read and no outline. The marker and the
+hover outline are a closed shadow root with `aria-hidden` and no pointer events, drawn in the
+automation world, so the page's own world cannot read them. The saved markers are blue, the same blue
+as the outline, and their number is their place in the unresolved list by created time. The markers
+and the outline show only while the mode is on. The pins end with the control of the tab and with a
+new path or a new document. Only the holder that started the comments can read the pins, remove the
+unsaved pin, scroll to a comment and end the mode.
+
+The press also reads a stable anchor in the automation world: `{ selector, fx, fy }`. The selector
+is a path of `tag:nth-of-type` from the nearest ancestor with a unique id. an id counts only when it
+matches `/^[A-Za-z][\w-]{0,63}$/` and has no run of 4 digits. The path has at most 12 steps and 1,500
+characters. It exists only in the top document and not through shadow roots; otherwise the anchor is
+null. `fx` and `fy` are 0 to 1 inside the element's box. The anchor is JSON in `page_comments.anchor`
+through `annotatePin` and `create`. It holds no text and no value. The host parses and validates the
+JSON from the database, gives the selector to the page script only through `JSON.stringify`, and
+catches a `querySelector` error. While the mode is on, the host resolves the anchors every 500 ms in
+one evaluate in the automation world and redraws only when a position moved by more than 1 px. A
+comment without an anchor uses its stored `x` and `y`. An anchor that finds nothing, or a box of 0
+size, draws no marker, and the list says that the comment is not on the page now.
+
+`scrollToComment` scrolls the marker to the middle of the viewport. The notes (at most 2,000
+characters) live only in the client, which reads the pins from the host every 500 ms
+(`listAnnotatePins`) and sends no note before the send. `stopAnnotate` with `save` answers
+`{ page, pins, image }` as before. `image` is a `data:image/png;base64,` URL of the visible part of
+the page at CSS pixels with the markers, with a 10 second limit and at most 1,400,000 characters. A
+secret tab, a filled card and a shown secret give no picture. `page` is the http(s) URL without
+credentials, query and hash. The host keeps no pin after the stop.
+
+A comment becomes a saved row when the person submits the compose card (`PageComment`, tables
 `page_comments` and `page_comment_replies`, `PageCommentStore` in
 `src/backend/page-comments/page-comment-store.ts`). The row keeps the agent, the page (origin and
-path, no credentials, query or hash), the pin point and the role and name of its element, the note,
-and its state: `draft` until a chat message sends it, then `sent` with that message, and `resolved`
-when a person marks it. `markSent` changes the drafts of the named agent only. A reply is from the
-agent or from the person. The local IPC group `pageComments` creates a comment from the target that
-`BrowserHost.annotatePin` gives. `BrowserHost.annotatePage` gives the agent and the page that the tab
-shows whether the mode is on or off, so the person sees the saved comments and their count then too;
-it refuses a secret tab, a private tab, a filled card, a shown secret, a tab without an owner agent, a
-page that is not http(s), and a page address longer than 2,048 characters. `annotatePin` reads the
-same target and keeps its check of the holder of the mode. The renderer never supplies the page, the
-agent or the point. The store holds at most 200 comments for one agent and page and 50 replies for one
-comment, and it tells the main renderer the agent and the page of each change. A deleted agent
-deletes its comments and their replies. The rows stay on this computer; no Team API route reads
-them.
+path, no credentials, query or hash), the pin point, the role and name of its element, the anchor,
+the note, and its state: `draft` until a chat message sends it, then `sent` with that message, and
+`resolved` when a person marks it. `markSent` changes the drafts of the named agent only. A reply is
+from the agent or from the person. The local IPC group `pageComments` creates a comment from the
+target that `BrowserHost.annotatePin` gives and then removes the unsaved pin. `BrowserHost.annotatePage`
+gives the agent and the page that the tab shows whether the mode is on or off, so the person sees the
+saved comments and their count then too; it refuses a secret tab, a private tab, a filled card, a
+shown secret, a tab without an owner agent, a page that is not http(s), and a page address longer
+than 2,048 characters. `annotatePin` reads the same target and keeps its check of the holder of the
+mode. The renderer never supplies the page, the agent or the point. The store holds at most 200
+comments for one agent and page and 50 replies for one comment, and it tells the main renderer the
+agent and the page of each change. A deleted agent deletes its comments and their replies. The rows
+stay on this computer; no Team API route reads them.
+
+The comment card over the page is one closed presentation: `compose` with the pin, its label and its
+text; `thread` with the comment, its number and the agent name; and `preview` with the comment and
+its number. The main process adds the maximum card height: 60 % of the page height in CSS pixels. It
+sends the maximum again when the page changes size. The card measures its natural height inside that
+maximum. The `preview` shows the author, the time, the first 4 lines and the reply count. It takes no
+focus and accepts no action, and it closes 150 ms after the hover ends. It does not close an open
+thread or compose card. A preview does not register a card: the host keeps the hover reads and the
+outline stays off while the pointer is on a marker. A card that opens closes the preview. A card
+follows its marker when the host reads a new scroll point.
+The compose card has the muted element label, a text area, and the cancel and submit buttons. Enter
+submits and Shift+Enter adds a line. Escape with text closes the card and keeps the unsaved pin and
+its text; a press on that pin opens it again. Escape with no text, or cancel, drops the pin. A submit
+saves the comment as `draft` and closes the card. A second submit of the same pin does nothing. An
+unsaved text stays while the mode stays on and the same page shows. The thread card shows the text,
+the time and the replies in order, with a reply text area. Its head has Resolve or Reopen, Edit for a
+draft, Remove with an inline confirmation, and Close. A reply from the agent shows the agent name.
+The thread scrolls inside the card. Each action goes to the main renderer or to the `pageComments`
+handlers with the same sender check. The draft reply text survives a data refresh of the same
+comment. A press on a list row for a comment that is not on the page opens its thread card at the top
+right of the page.
+
+The routes stay `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`), `/pins`
+(`{ tabId }`, answers `{ pins }`), `/remove` (`{ tabId, pinId }`, answers `{ pins }`) and `/stop`
+(`{ tabId, save }`). The IPC endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin`,
+`stopAnnotate`, `scrollToAnnotateComment` and the events `annotateChanged`, `annotateHover` and
+`annotateEnded` mirror them. `bun scripts/browser-user-control-e2e.ts` covers the comments, and
+`bun run test:team-api-routes` covers the routes.
 
 When the first read of a snapshot finds a loading marker that a person can see (`aria-busy="true"`,
 or a class that contains `skeleton` or `shimmer`), the snapshot waits in the page until the markers

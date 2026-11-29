@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type BrowserAnnotateMarker,
   PAGE_COMMENT_LIMITS,
   PAGE_COMMENT_REPLY_AUTHORS,
   PAGE_COMMENT_STATES,
@@ -31,6 +32,7 @@ export class PageCommentError extends Schema.TaggedError<PageCommentError>()("Pa
 
 export interface PageCommentOperations {
   list(agentId: string, page: string): Effect.Effect<PageComment[], PageCommentError>;
+  savedMarkers(agentId: string, page: string): BrowserAnnotateMarker[];
   listPages(agentId: string): Effect.Effect<PageCommentPage[], PageCommentError>;
   get(commentId: string): Effect.Effect<PageComment, PageCommentError>;
   create(target: PageCommentTarget, text: string): Effect.Effect<PageComment, PageCommentError>;
@@ -86,6 +88,24 @@ export class PageCommentStore implements PageCommentOperations {
     return () => {
       this.#listeners.delete(listener);
     };
+  }
+
+  savedMarkers(agentId: string, page: string): BrowserAnnotateMarker[] {
+    return databaseRows(
+      this.#db
+        .prepare(
+          `SELECT comment_id, x, y, anchor FROM page_comments
+           WHERE agent_id = ? AND page = ? AND state != 'resolved'
+           ORDER BY created_at, rowid LIMIT ?`,
+        )
+        .all(agentId, page, PAGE_COMMENT_LIMITS.commentsPerPage),
+    ).map((row, index) => ({
+      id: requiredStringColumn(row, "comment_id"),
+      x: requiredNumberColumn(row, "x"),
+      y: requiredNumberColumn(row, "y"),
+      label: String(index + 1),
+      anchor: optionalStringColumn(row, "anchor"),
+    }));
   }
 
   readonly list = Effect.fn("PageCommentStore.list")(function* (
@@ -150,7 +170,7 @@ export class PageCommentStore implements PageCommentOperations {
           .prepare(
             `INSERT INTO page_comments
                (comment_id, agent_id, page, x, y, role, name, anchor, text, state, message_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 'draft', NULL, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NULL, ?, ?)`,
           )
           .run(
             commentId,
@@ -160,6 +180,7 @@ export class PageCommentStore implements PageCommentOperations {
             target.y,
             target.role,
             target.name,
+            target.anchor,
             text.trim(),
             now,
             now,

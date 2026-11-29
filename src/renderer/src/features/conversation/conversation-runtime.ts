@@ -72,12 +72,22 @@ export interface ConversationRuntime {
     | "stopTeach"
     | "startAnnotate"
     | "listAnnotatePins"
+    | "listAnnotateState"
     | "onAnnotateChanged"
+    | "onAnnotateEnded"
     | "removeAnnotatePin"
     | "stopAnnotate"
+    | "scrollToAnnotateComment"
+    | "onAnnotateHover"
     | "takeControl"
   >;
   browserComment: Pick<OpenBotDesktopApi["browserComment"], "publishPresentation" | "onAction">;
+  pageComments?:
+    | Pick<
+        OpenBotDesktopApi["pageComments"],
+        "create" | "list" | "updateText" | "remove" | "resolve" | "reply" | "onChanged"
+      >
+    | undefined;
   voice: Pick<
     OpenBotDesktopApi["voice"],
     | "getSettings"

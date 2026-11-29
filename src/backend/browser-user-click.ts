@@ -2,6 +2,12 @@ import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-
 import { Effect } from "effect";
 import { ANNOTATE_TEXT_CHARACTERS, type BrowserAnnotateRect, type BrowserAnnotateTarget } from "./browser-annotate";
 import {
+  BROWSER_ANNOTATE_ANCHOR_STEPS,
+  BROWSER_ANNOTATE_MAX_ANCHOR_CHARACTERS,
+  type BrowserAnnotateAnchor,
+  isBrowserAnnotateAnchor,
+} from "./browser-annotate-anchor";
+import {
   automationContextId,
   frameAutomationContextId,
   recordValue,
@@ -46,7 +52,7 @@ const clickTargetScript = `(hit) => {
   return { role, name: name.slice(0, ${USER_BROWSING_TEXT_CHARACTERS * 2}) };
 }`;
 
-const annotateTargetScript = `(hit) => {
+const annotateTargetScript = `(hit, point) => {
   const text = (value) => (value || "").replace(/\\s+/g, " ").trim();
   const controlRoles = ["link", "button", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "checkbox", "radio", "switch", "treeitem", "textbox", "searchbox", "combobox", "slider", "spinbutton"];
   const controls = ["a[href]", "button", "input", "select", "textarea", "summary", "label", "[contenteditable]", ...controlRoles.map((role) => '[role="' + role + '"]')].join(",");
@@ -68,6 +74,44 @@ const annotateTargetScript = `(hit) => {
   const tree = element.getRootNode();
   const byId = (id) => (typeof tree.getElementById === "function" ? tree : document).getElementById(id);
   const labelled = text((element.getAttribute("aria-labelledby") || "").split(/\\s+/).map((id) => byId(id)?.textContent || "").join(" "));
+  const anchorOf = () => {
+    if (!point || element.getRootNode() !== document) return null;
+    if (element === document.documentElement || element === document.body) return null;
+    if (!(box.width > 0) || !(box.height > 0)) return null;
+    const parts = [];
+    let node = element;
+    let rooted = false;
+    for (let step = 0; step < ${BROWSER_ANNOTATE_ANCHOR_STEPS}; step += 1) {
+      if (!node) return null;
+      if (node === document.documentElement || node === document.body) {
+        parts.unshift(node.tagName.toLowerCase() + ":nth-of-type(1)");
+        rooted = true;
+        break;
+      }
+      const id = node.id;
+      if (id && /^[A-Za-z][\\w-]{0,63}$/.test(id) && !/\\d{4}/.test(id)) {
+        parts.unshift("#" + (globalThis.CSS && CSS.escape ? CSS.escape(id) : id));
+        rooted = true;
+        break;
+      }
+      const parent = node.parentElement;
+      if (!parent) return null;
+      const tag = node.tagName.toLowerCase();
+      let index = 1;
+      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
+        if (sibling.tagName === node.tagName) index += 1;
+      parts.unshift(tag + ":nth-of-type(" + index + ")");
+      node = parent;
+    }
+    if (!rooted || parts.length === 0) return null;
+    const selector = parts.join(" > ");
+    if (selector.length > ${BROWSER_ANNOTATE_MAX_ANCHOR_CHARACTERS}) return null;
+    return {
+      selector,
+      fx: Math.min(1, Math.max(0, (point.x - box.left) / box.width)),
+      fy: Math.min(1, Math.max(0, (point.y - box.top) / box.height)),
+    };
+  };
   const ownLabel = text(element.getAttribute("aria-label")) || labelled;
   const hasField = element.isContentEditable || element.querySelector("input,select,textarea,[contenteditable]") !== null;
   if (control) {
@@ -82,7 +126,7 @@ const annotateTargetScript = `(hit) => {
       (!editable && !hasField ? text(element.innerText) : "") ||
       text(element.getAttribute("title")) ||
       text(element.getAttribute("alt"));
-    return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) } };
+    return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) }, anchor: anchorOf() };
   }
   const role = element.getAttribute("role") || ariaRoles[tag] || (text(element.innerText) ? "text" : "section");
   const name =
@@ -90,7 +134,7 @@ const annotateTargetScript = `(hit) => {
     text(element.getAttribute("alt")) ||
     text(element.getAttribute("title")) ||
     (hasField ? "" : text(element.innerText));
-  return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) } };
+  return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) }, anchor: anchorOf() };
 }`;
 
 const clickScript = (point: { x: number; y: number } | null, byHover: boolean) => `(() => {
@@ -159,8 +203,8 @@ const annotateScript = (point: { x: number; y: number } | null, byHover: boolean
       frameTop: box.top + hit.clientTop + (parseFloat(style.paddingTop) || 0),
     };
   }
-  const annotated = (${annotateTargetScript})(hit);
-  return { scrollX, scrollY, target: annotated.target, rect: annotated.rect };
+  const annotated = (${annotateTargetScript})(hit, point);
+  return { scrollX, scrollY, target: annotated.target, rect: annotated.rect, anchor: annotated.anchor };
 })()`;
 
 export const readClickTarget = Effect.fn("Browser.readClickTarget")(function* (
@@ -217,6 +261,7 @@ export interface BrowserAnnotatePointRead {
   point: { x: number; y: number };
   target: BrowserAnnotateTarget | null;
   rect: BrowserAnnotateRect | null;
+  anchor: BrowserAnnotateAnchor | null;
 }
 
 export const readAnnotatePoint = Effect.fn("Browser.readAnnotatePoint")(function* (
@@ -251,6 +296,7 @@ export const readAnnotatePoint = Effect.fn("Browser.readAnnotatePoint")(function
         point: { x: pageX + scrollX, y: pageY + scrollY },
         target,
         rect: annotateRect(value.rect, offsetX + scrollX, offsetY + scrollY),
+        anchor: depth === 0 && isBrowserAnnotateAnchor(value.anchor) ? value.anchor : null,
       };
     }
     const owner = yield* send(

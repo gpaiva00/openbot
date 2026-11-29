@@ -1,0 +1,114 @@
+import type { PageComment } from "@openbot/contracts/ipc";
+import {
+  BrowserCommentComposeCard,
+  BrowserCommentPreviewCard,
+  BrowserCommentThreadCard,
+} from "@openbot/ui/features/browser/BrowserCommentCard";
+import { createSignal } from "solid-js";
+import { fn } from "storybook/test";
+import type { Meta, StoryObj } from "storybook-solidjs-vite";
+
+const comment: PageComment = {
+  id: "comment-1",
+  agentId: "chief",
+  page: "https://openbot.run/docs",
+  x: 320,
+  y: 180,
+  role: "button",
+  name: "Start comments",
+  anchor: JSON.stringify({ selector: "body > main:nth-of-type(1) > button:nth-of-type(2)", fx: 0.5, fy: 0.5 }),
+  text: "Make this button state clear before the person presses it.",
+  state: "draft",
+  messageId: null,
+  createdAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+  updatedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
+  replies: [],
+};
+
+const answered: PageComment = {
+  ...comment,
+  replies: [
+    {
+      id: "reply-1",
+      commentId: comment.id,
+      author: "agent",
+      text: "I changed the label and added the pending state.",
+      createdAt: new Date(Date.now() - 8 * 60_000).toISOString(),
+    },
+    {
+      id: "reply-2",
+      commentId: comment.id,
+      author: "user",
+      text: "Yes, that is what I mean.",
+      createdAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+    },
+  ],
+};
+
+function ThreadCard(props: { value: PageComment }) {
+  const [reply, setReply] = createSignal("");
+  return (
+    <BrowserCommentThreadCard
+      comment={props.value}
+      number={1}
+      agentName="Chief"
+      maxHeight={420}
+      reply={reply()}
+      editing={false}
+      editText={props.value.text}
+      onReplyText={setReply}
+      onReply={fn()}
+      onEditStart={fn()}
+      onEditText={fn()}
+      onEditSave={fn()}
+      onEditCancel={fn()}
+      onResolve={fn()}
+      onRemove={fn()}
+      onClose={fn()}
+    />
+  );
+}
+
+const meta = {
+  title: "Conversation/BrowserCommentCards",
+  parameters: { layout: "centered" },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Compose: Story = {
+  render: () => (
+    <BrowserCommentComposeCard
+      label="button “Start comments”"
+      text=""
+      maxHeight={420}
+      onText={fn()}
+      onSubmit={fn()}
+      onCancel={fn()}
+      onClose={fn()}
+    />
+  ),
+};
+
+export const ComposeWithText: Story = {
+  render: () => (
+    <BrowserCommentComposeCard
+      label="paragraph “Show the count of open comments”"
+      text="Put the count next to the time."
+      maxHeight={420}
+      onText={fn()}
+      onSubmit={fn()}
+      onCancel={fn()}
+      onClose={fn()}
+    />
+  ),
+};
+
+export const Thread: Story = { render: () => <ThreadCard value={comment} /> };
+
+export const ThreadWithReplies: Story = { render: () => <ThreadCard value={answered} /> };
+
+export const Preview: Story = {
+  render: () => <BrowserCommentPreviewCard comment={answered} number={1} maxHeight={420} />,
+};
