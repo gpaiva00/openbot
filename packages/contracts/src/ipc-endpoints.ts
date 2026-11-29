@@ -229,6 +229,10 @@ import type {
 } from "./ipc-attachments";
 import type { BitwardenConnectorStatus, BitwardenHostConnectInput } from "./ipc-bitwarden-connector";
 import type {
+  BrowserAnnotatePin,
+  BrowserAnnotateRemoveInput,
+  BrowserAnnotateResult,
+  BrowserAnnotateStopInput,
   BrowserBounds,
   BrowserControlState,
   BrowserDisplayState,
@@ -1857,6 +1861,10 @@ export const IPC_ENDPOINTS = {
     answerPermission: request<BrowserPermissionAnswer, void>()("browser:answer-permission"),
     startTeach: request<string, void>()("browser:teach-start"),
     stopTeach: request<BrowserTeachStopInput, BrowserTeachStep[]>()("browser:teach-stop"),
+    startAnnotate: request<string, void>()("browser:annotate-start"),
+    listAnnotatePins: request<string, BrowserAnnotatePin[]>()("browser:annotate-pins"),
+    removeAnnotatePin: request<BrowserAnnotateRemoveInput, BrowserAnnotatePin[]>()("browser:annotate-remove"),
+    stopAnnotate: request<BrowserAnnotateStopInput, BrowserAnnotateResult>()("browser:annotate-stop"),
     listTabs: request<undefined, BrowserTab[]>()("browser:list-tabs"),
     getDisplayState: request<undefined, BrowserDisplayState>()("browser:get-display-state"),
     getControlState: request<undefined, BrowserControlState>()("browser:get-control-state"),

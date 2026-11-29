@@ -3,6 +3,8 @@ import {
   type AvatarHue,
   BROWSER_CONTROL_ACTIONS,
   BROWSER_CONTROL_DETAIL_ACTIONS,
+  type BrowserAnnotatePin,
+  type BrowserAnnotateResult,
   type BrowserBounds,
   type BrowserControlSession,
   type BrowserControlState,
@@ -35,12 +37,18 @@ import {
   requiredString,
 } from "@openbot/contracts/ipc-decoding";
 import { type DynamicRecord, isBoolean, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
+import {
+  BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
+  BROWSER_ANNOTATE_MAX_PINS,
+} from "@openbot/contracts/team-protocol/browser-annotate-v1";
 
 const CONTROL_PHASES = ["acting", "waiting"] as const;
 const DIALOG_TYPES = ["alert", "confirm"] as const;
 const VIEWPORT_MODES = ["fill", "custom"] as const;
 const VIEWPORT_PRESETS = ["desktop", "tablet", "mobile"] as const;
 const COLOR_SCHEMES = ["light", "dark", "system"] as const;
+const ANNOTATE_TEXT_CHARACTERS = 120;
+const ANNOTATE_IMAGE = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u;
 
 export function decodeBrowserTab(value: unknown): BrowserTab {
   return browserTab(decodeRecord(value, "browser tab"));
@@ -265,6 +273,63 @@ export function decodeBrowserTeachSteps(value: unknown): BrowserTeachStep[] {
       ...(isString(name) ? { name } : {}),
     };
   });
+}
+
+export function decodeBrowserAnnotatePins(value: unknown): BrowserAnnotatePin[] {
+  return annotatePins(value);
+}
+
+export function decodeBrowserAnnotateResult(value: unknown): BrowserAnnotateResult {
+  const result = decodeRecord(value, "browser annotate result");
+  return { page: annotatePage(result.page), pins: annotatePins(result.pins), image: annotateImage(result.image) };
+}
+
+function annotatePins(value: unknown): BrowserAnnotatePin[] {
+  if (!Array.isArray(value) || value.length > BROWSER_ANNOTATE_MAX_PINS) {
+    throw new Error("Invalid browser annotate pins.");
+  }
+  return value.map((entry) => {
+    const pin = decodeRecord(entry, "browser annotate pin");
+    const { x, y, role, name } = pin;
+    if (!isNumber(x) || !Number.isFinite(x) || x < 0) throw new Error("Invalid browser annotate point.");
+    if (!isNumber(y) || !Number.isFinite(y) || y < 0) throw new Error("Invalid browser annotate point.");
+    return {
+      id: requiredString(pin, "id"),
+      x,
+      y,
+      ...(role === undefined ? {} : { role: annotateText(role) }),
+      ...(name === undefined ? {} : { name: annotateText(name) }),
+    };
+  });
+}
+
+function annotateText(value: unknown): string {
+  if (!isString(value) || value.length > ANNOTATE_TEXT_CHARACTERS) throw new Error("Invalid browser annotate.");
+  return value;
+}
+
+function annotateImage(value: unknown): string | null {
+  if (value === null) return null;
+  if (!isString(value) || value.length > BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS || !ANNOTATE_IMAGE.test(value)) {
+    throw new Error("Invalid browser annotate image.");
+  }
+  return value;
+}
+
+function annotatePage(value: unknown): string | null {
+  if (value === null) return null;
+  if (!isString(value) || !URL.canParse(value)) throw new Error("Invalid browser annotate page.");
+  const url = new URL(value);
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username.length > 0 ||
+    url.password.length > 0 ||
+    value.includes("?") ||
+    value.includes("#")
+  ) {
+    throw new Error("Invalid browser annotate page.");
+  }
+  return value;
 }
 
 function browserTab(tab: DynamicRecord): BrowserTab {

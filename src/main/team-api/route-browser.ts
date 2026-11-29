@@ -8,6 +8,10 @@ import {
 import { type DynamicRecord, isBoolean } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
+  BROWSER_ANNOTATE_CAPABILITY,
+  BROWSER_ANNOTATE_ROUTES,
+} from "@openbot/contracts/team-protocol/browser-annotate-v1";
+import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
   decodeBrowserHttpSignInAnswer,
@@ -204,6 +208,24 @@ export async function routeBrowser(
     }
     if (!isBoolean(body.save)) throw new HttpError(400, "save is required.");
     return json(200, { steps: browser.stopTeach(tabId(body), holder, body.save).slice(0, BROWSER_TEACH_MAX_STEPS) });
+  }
+
+  if (method === "POST" && Object.values(BROWSER_ANNOTATE_ROUTES).some((path) => path === url.pathname)) {
+    if (!capabilities.has(BROWSER_ANNOTATE_CAPABILITY))
+      throw new HttpError(400, sourceText("error.backend.browserAnnotateUnsupported"));
+    const body = await readJson(request);
+    const id = tabId(body);
+    const holder = { kind: "member" as const, memberId: member.id, sessionId };
+    if (url.pathname === BROWSER_ANNOTATE_ROUTES.start) {
+      await runCauseEffect(browser.startAnnotate(id, holder));
+      return json(200, {});
+    }
+    if (url.pathname === BROWSER_ANNOTATE_ROUTES.pins) return json(200, { pins: browser.annotatePins(id, holder) });
+    if (url.pathname === BROWSER_ANNOTATE_ROUTES.remove) {
+      return json(200, { pins: browser.removeAnnotatePin(id, stringField(body, "pinId"), holder) });
+    }
+    if (!isBoolean(body.save)) throw new HttpError(400, "save is required.");
+    return json(200, await runCauseEffect(browser.stopAnnotate(id, holder, body.save)));
   }
 
   if (method === "POST" && Object.values(BROWSER_PAGE_STATE_ROUTES).some((path) => path === url.pathname)) {

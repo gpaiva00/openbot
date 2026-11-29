@@ -15,6 +15,10 @@ import type {
   AgentWaitsSnapshot,
   AttachmentSummary,
   AvatarImageInput,
+  BrowserAnnotatePin,
+  BrowserAnnotateRemoveInput,
+  BrowserAnnotateResult,
+  BrowserAnnotateStopInput,
   BrowserHttpSignIn,
   BrowserHttpSignInInput,
   BrowserLiveViewEvent,
@@ -136,6 +140,12 @@ import {
   AGENT_WAITS_ROUTES,
   decodeAgentWaitsResponse,
 } from "@openbot/contracts/team-protocol/agent-waits-v1";
+import {
+  BROWSER_ANNOTATE_CAPABILITY,
+  BROWSER_ANNOTATE_ROUTES,
+  decodeBrowserAnnotatePins,
+  decodeBrowserAnnotateResult,
+} from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
@@ -385,6 +395,10 @@ export interface WebWorkspaceRuntime {
   releaseBrowserControl(tabId: string): Promise<void>;
   startBrowserTeach(tabId: string): Promise<void>;
   stopBrowserTeach(input: BrowserTeachStopInput): Promise<BrowserTeachStep[]>;
+  startBrowserAnnotate(tabId: string): Promise<void>;
+  listBrowserAnnotatePins(tabId: string): Promise<BrowserAnnotatePin[]>;
+  removeBrowserAnnotatePin(input: BrowserAnnotateRemoveInput): Promise<BrowserAnnotatePin[]>;
+  stopBrowserAnnotate(input: BrowserAnnotateStopInput): Promise<BrowserAnnotateResult>;
   respondToBrowserSecret?: (input: LocalBrowserSecretResponse) => Promise<void>;
   getSidebarLayout?: () => Promise<SidebarLayoutSnapshot>;
   mutateSidebarLayout?: (action: SidebarLayoutAction) => Promise<SidebarLayoutSnapshot>;
@@ -1374,6 +1388,30 @@ export function createWebWorkspaceRuntime(
         throw new Error(currentText().t("error.backend.browserTeachUnsupported"));
       return decodeBrowserTeachSteps(
         await request("POST", BROWSER_TEACH_ROUTES.stop, { tabId: input.tabId, save: input.save }),
+      );
+    },
+    async startBrowserAnnotate(tabId) {
+      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
+        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
+      await request("POST", BROWSER_ANNOTATE_ROUTES.start, { tabId });
+    },
+    async listBrowserAnnotatePins(tabId) {
+      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
+        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
+      return decodeBrowserAnnotatePins(await request("POST", BROWSER_ANNOTATE_ROUTES.pins, { tabId }));
+    },
+    async removeBrowserAnnotatePin(input) {
+      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
+        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
+      return decodeBrowserAnnotatePins(
+        await request("POST", BROWSER_ANNOTATE_ROUTES.remove, { tabId: input.tabId, pinId: input.pinId }),
+      );
+    },
+    async stopBrowserAnnotate(input) {
+      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
+        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
+      return decodeBrowserAnnotateResult(
+        await request("POST", BROWSER_ANNOTATE_ROUTES.stop, { tabId: input.tabId, save: input.save }),
       );
     },
     async browserPreview(tabId) {

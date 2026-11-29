@@ -100,6 +100,7 @@ export function serverSupportsCapability(
       capability === "skill-learning-v1" ||
       capability === "browsing-memory-v1" ||
       capability === "browser-teach-v1" ||
+      capability === "browser-annotate-v1" ||
       capability === "prompt-cache-ttl-v1" ||
       capability === "prompt-cache-ttl-pi-v1" ||
       capability === "cache-expiry-compaction-v1" ||

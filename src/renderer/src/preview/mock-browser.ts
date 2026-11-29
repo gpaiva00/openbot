@@ -1,5 +1,6 @@
 import type {
   AgentEvent,
+  BrowserAnnotatePin,
   BrowserControlState,
   BrowserLiveViewEvent,
   BrowserOpenInput,
@@ -14,6 +15,9 @@ import { sourceText } from "@openbot/i18n/source";
 import browserTakeoverPreviewUrl from "../../stories/assets/browser-takeover-preview.svg";
 import { STORY_BROWSER_CONTROL, STORY_BROWSER_TABS } from "./fixtures";
 import { clone, type Listener, type MockRuntime } from "./mock-support";
+
+const ANNOTATE_IMAGE =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAD0lEQVR42mP4jwYYSBcAAHg8P8HhlZXvAAAAAElFTkSuQmCC";
 
 export interface MockBrowserOptions {
   browserTabs?: BrowserTab[];
@@ -40,6 +44,7 @@ export function createMockBrowser(
   const browserWindowListeners = new Set<Listener<BrowserWindowEvent>>();
   const browserWindowModelListeners = new Set<Listener<BrowserWindowModel>>();
   let browserWindowModel: BrowserWindowModel | null = null;
+  const annotationPins = new Map<string, BrowserAnnotatePin[]>();
 
   const setUserControl = (tabId: string, held: boolean) => {
     browserTabs = browserTabs.map((tab) => {
@@ -101,6 +106,35 @@ export function createMockBrowser(
     takeControl: async (tabId) => setUserControl(tabId, true),
     releaseControl: async (tabId) => setUserControl(tabId, false),
     startTeach: async (tabId) => setUserControl(tabId, true),
+    startAnnotate: async (tabId) => {
+      setUserControl(tabId, true);
+      annotationPins.set(tabId, [
+        { id: `${tabId}-pin-1`, x: 320, y: 180, role: "button", name: "Search" },
+        { id: `${tabId}-pin-2`, x: 480, y: 540, role: "textbox", name: "Email" },
+      ]);
+    },
+    listAnnotatePins: async (tabId) => clone(annotationPins.get(tabId) ?? []),
+    removeAnnotatePin: async ({ tabId, pinId }) => {
+      const pins = (annotationPins.get(tabId) ?? []).filter((pin) => pin.id !== pinId);
+      annotationPins.set(tabId, pins);
+      return clone(pins);
+    },
+    stopAnnotate: async ({ tabId, save }) => {
+      const pins = annotationPins.get(tabId) ?? [];
+      annotationPins.delete(tabId);
+      setUserControl(tabId, false);
+      const tab = browserTabs.find((entry) => entry.id === tabId);
+      if (!save || !tab || !URL.canParse(tab.url)) return { page: null, pins: [], image: null };
+      const url = new URL(tab.url);
+      if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) {
+        return { page: null, pins: [], image: null };
+      }
+      url.username = "";
+      url.password = "";
+      url.search = "";
+      url.hash = "";
+      return { page: url.href, pins: clone(pins), image: ANNOTATE_IMAGE };
+    },
     stopTeach: async ({ tabId, save }) => {
       const tab = browserTabs.find((entry) => entry.id === tabId);
       setUserControl(tabId, false);

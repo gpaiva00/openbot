@@ -465,6 +465,10 @@ export function createWebConversationRuntime(
       releaseControl: (tabId) => remote.releaseBrowserControl(tabId),
       startTeach: (tabId) => remote.startBrowserTeach(tabId),
       stopTeach: (input) => remote.stopBrowserTeach(input),
+      startAnnotate: (tabId) => remote.startBrowserAnnotate(tabId),
+      listAnnotatePins: (tabId) => remote.listBrowserAnnotatePins(tabId),
+      removeAnnotatePin: (input) => remote.removeBrowserAnnotatePin(input),
+      stopAnnotate: (input) => remote.stopBrowserAnnotate(input),
       setVisible: async () => {},
     },
     voice: {

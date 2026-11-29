@@ -100,6 +100,10 @@ async function runHost(root: string, configure: boolean): Promise<void> {
     takeUserControl: unused,
     startTeach: unused,
     stopTeach: () => [],
+    startAnnotate: unused,
+    annotatePins: () => [],
+    removeAnnotatePin: () => [],
+    stopAnnotate: unused,
     releaseUserControl: () => {},
     releaseUserControlHeldBy: (holder) => {
       if (holder.kind === "session") send({ type: "released", sessionId: holder.sessionId });

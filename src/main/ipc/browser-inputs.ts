@@ -4,6 +4,8 @@ import {
   type AvatarHue,
   BROWSER_CONTROL_ACTIONS,
   BROWSER_CONTROL_DETAIL_ACTIONS,
+  type BrowserAnnotateRemoveInput,
+  type BrowserAnnotateStopInput,
   type BrowserBounds,
   type BrowserControlSession,
   type BrowserHttpSignInInput,
@@ -67,6 +69,19 @@ export function parseBrowserNavigate(value: unknown): BrowserNavigateInput {
 
 export function parseBrowserTeachStop(value: unknown): BrowserTeachStopInput {
   if (!isObject(value) || !isBoolean(value.save)) throw new Error("Invalid browser teach request.");
+  return { tabId: requireString(value.tabId, "tabId"), save: value.save };
+}
+
+export function parseBrowserAnnotateRemove(value: unknown): BrowserAnnotateRemoveInput {
+  if (!isObject(value)) throw new Error("Invalid browser annotate request.");
+  return {
+    tabId: requireString(value.tabId, "tabId"),
+    pinId: requireString(value.pinId, "pinId"),
+  };
+}
+
+export function parseBrowserAnnotateStop(value: unknown): BrowserAnnotateStopInput {
+  if (!isObject(value) || !isBoolean(value.save)) throw new Error("Invalid browser annotate request.");
   return { tabId: requireString(value.tabId, "tabId"), save: value.save };
 }
 

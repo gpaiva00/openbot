@@ -1,10 +1,18 @@
 import {
+  type BrowserAnnotatePin,
+  type BrowserAnnotateResult,
   type BrowserDisplayState,
   type BrowserTab,
   type BrowserTeachStep,
   LOCAL_SERVER_ID,
 } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
+import {
+  BROWSER_ANNOTATE_CAPABILITY,
+  BROWSER_ANNOTATE_ROUTES,
+  decodeBrowserAnnotatePins,
+  decodeBrowserAnnotateResult,
+} from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
@@ -66,6 +74,8 @@ import {
 import { acceptEmpty, decodeVoid } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
 import {
+  parseBrowserAnnotateRemove,
+  parseBrowserAnnotateStop,
   parseBrowserBounds,
   parseBrowserNavigate,
   parseBrowserOpen,
@@ -116,6 +126,10 @@ export interface BrowserIpcDependencies {
     | "releaseUserControl"
     | "startTeach"
     | "stopTeach"
+    | "startAnnotate"
+    | "annotatePins"
+    | "removeAnnotatePin"
+    | "stopAnnotate"
     | "listTabs"
     | "getDisplayState"
     | "getControlState"
@@ -227,6 +241,16 @@ export function browserIpcHandlers({
   ): Promise<Result> => {
     if (!remoteServers.supportsCapability(serverId, BROWSER_TEACH_CAPABILITY))
       throw new Error(sourceText("error.backend.browserTeachUnsupported"));
+    return runCauseEffect(remoteServers.request(serverId, route, decode, { method: "POST", body }));
+  };
+  const annotateRequest = async <Result>(
+    serverId: string,
+    route: string,
+    decode: (value: unknown) => Result,
+    body: { tabId: string; pinId?: string; save?: boolean },
+  ): Promise<Result> => {
+    if (!remoteServers.supportsCapability(serverId, BROWSER_ANNOTATE_CAPABILITY))
+      throw new Error(sourceText("error.backend.browserAnnotateUnsupported"));
     return runCauseEffect(remoteServers.request(serverId, route, decode, { method: "POST", body }));
   };
   return {
@@ -445,6 +469,33 @@ export function browserIpcHandlers({
         routeToServer<BrowserTeachStep[]>(remoteServers.activeServerId, {
           local: () => browser.stopTeach(input.tabId, { kind: "local" }, input.save),
           remote: (serverId) => teachRequest(serverId, BROWSER_TEACH_ROUTES.stop, decodeBrowserTeachSteps, input),
+        }),
+      ),
+      startAnnotate: payloadHandler(stringPayload("tabId"), (tabId) =>
+        routeToServer(remoteServers.activeServerId, {
+          local: () => runCauseEffect(browser.startAnnotate(tabId, { kind: "local" })),
+          remote: (serverId) => annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.start, acceptEmpty, { tabId }),
+        }),
+      ),
+      listAnnotatePins: payloadHandler(stringPayload("tabId"), (tabId) =>
+        routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
+          local: () => browser.annotatePins(tabId, { kind: "local" }),
+          remote: (serverId) =>
+            annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.pins, decodeBrowserAnnotatePins, { tabId }),
+        }),
+      ),
+      removeAnnotatePin: payloadHandler(parseBrowserAnnotateRemove, (input) =>
+        routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
+          local: () => browser.removeAnnotatePin(input.tabId, input.pinId, { kind: "local" }),
+          remote: (serverId) =>
+            annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.remove, decodeBrowserAnnotatePins, input),
+        }),
+      ),
+      stopAnnotate: payloadHandler(parseBrowserAnnotateStop, (input) =>
+        routeToServer<BrowserAnnotateResult>(remoteServers.activeServerId, {
+          local: () => runCauseEffect(browser.stopAnnotate(input.tabId, { kind: "local" }, input.save)),
+          remote: (serverId) =>
+            annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.stop, decodeBrowserAnnotateResult, input),
         }),
       ),
       listTabs: handler(() =>

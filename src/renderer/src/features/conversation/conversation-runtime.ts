@@ -70,6 +70,10 @@ export interface ConversationRuntime {
     | "setVisible"
     | "startTeach"
     | "stopTeach"
+    | "startAnnotate"
+    | "listAnnotatePins"
+    | "removeAnnotatePin"
+    | "stopAnnotate"
     | "takeControl"
   >;
   voice: Pick<

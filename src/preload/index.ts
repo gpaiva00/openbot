@@ -260,6 +260,8 @@ import {
 } from "./app-decoding";
 import { decodeBackgroundProcesses } from "./background-process-decoding";
 import {
+  decodeBrowserAnnotatePins,
+  decodeBrowserAnnotateResult,
   decodeBrowserBounds,
   decodeBrowserControlState,
   decodeBrowserDisplayState,
@@ -1622,6 +1624,10 @@ const openbotApi: OpenBotDesktopApi = {
       releaseControl: decodeVoid,
       startTeach: decodeVoid,
       stopTeach: decodeBrowserTeachSteps,
+      startAnnotate: decodeVoid,
+      listAnnotatePins: decodeBrowserAnnotatePins,
+      removeAnnotatePin: decodeBrowserAnnotatePins,
+      stopAnnotate: decodeBrowserAnnotateResult,
       listTabs: decodeBrowserTabs,
       getDisplayState: decodeBrowserDisplayState,
       getControlState: decodeBrowserControlState,

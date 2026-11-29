@@ -2296,6 +2296,22 @@ const browser: TeamApiBrowser = {
     record("stopTeach", tabId, holder, save);
     return save ? TEACH_STEPS : [];
   },
+  startAnnotate: (tabId, holder) => {
+    record("startAnnotate", tabId, holder.kind, holder.kind === "member" && holder.sessionId.length > 0);
+    return Effect.void;
+  },
+  annotatePins: (tabId, holder) => {
+    record("annotatePins", tabId, holder.kind);
+    return [];
+  },
+  removeAnnotatePin: (tabId, pinId, holder) => {
+    record("removeAnnotatePin", tabId, pinId, holder.kind);
+    return [];
+  },
+  stopAnnotate: (tabId, holder, save) => {
+    record("stopAnnotate", tabId, holder.kind, save);
+    return Effect.succeed({ page: null, pins: [], image: null });
+  },
   releaseUserControlHeldBy: (holder) => {
     releasedHolders.push(holder);
   },
