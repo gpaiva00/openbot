@@ -92,6 +92,12 @@ export interface BrowserAnnotateResult {
   image: string | null;
 }
 
+export interface BrowserAnnotateChange {
+  tabId: string;
+  pins: BrowserAnnotatePin[];
+  pinId: string | null;
+}
+
 export type BrowserImageMode = "auto" | "always" | "never";
 
 export type BrowserTarget =

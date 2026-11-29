@@ -43,6 +43,9 @@ export function createMockBrowser(
   const browserPictureInPictureListeners = new Set<Listener<BrowserPictureInPictureEvent>>();
   const browserWindowListeners = new Set<Listener<BrowserWindowEvent>>();
   const browserWindowModelListeners = new Set<Listener<BrowserWindowModel>>();
+  const browserAnnotateListeners = new Set<
+    Listener<{ tabId: string; pins: BrowserAnnotatePin[]; pinId: string | null }>
+  >();
   let browserWindowModel: BrowserWindowModel | null = null;
   const annotationPins = new Map<string, BrowserAnnotatePin[]>();
 
@@ -108,20 +111,28 @@ export function createMockBrowser(
     startTeach: async (tabId) => setUserControl(tabId, true),
     startAnnotate: async (tabId) => {
       setUserControl(tabId, true);
-      annotationPins.set(tabId, [
+      const pins = [
         { id: `${tabId}-pin-1`, x: 320, y: 180, role: "button", name: "Search" },
         { id: `${tabId}-pin-2`, x: 480, y: 540, role: "textbox", name: "Email" },
-      ]);
+      ];
+      annotationPins.set(tabId, pins);
+      emit(browserAnnotateListeners, { tabId, pins: clone(pins), pinId: null });
+    },
+    onAnnotateChanged: (listener) => {
+      browserAnnotateListeners.add(listener);
+      return () => browserAnnotateListeners.delete(listener);
     },
     listAnnotatePins: async (tabId) => clone(annotationPins.get(tabId) ?? []),
     removeAnnotatePin: async ({ tabId, pinId }) => {
       const pins = (annotationPins.get(tabId) ?? []).filter((pin) => pin.id !== pinId);
       annotationPins.set(tabId, pins);
+      emit(browserAnnotateListeners, { tabId, pins: clone(pins), pinId: null });
       return clone(pins);
     },
     stopAnnotate: async ({ tabId, save }) => {
       const pins = annotationPins.get(tabId) ?? [];
       annotationPins.delete(tabId);
+      emit(browserAnnotateListeners, { tabId, pins: [], pinId: null });
       setUserControl(tabId, false);
       const tab = browserTabs.find((entry) => entry.id === tabId);
       if (!save || !tab || !URL.canParse(tab.url)) return { page: null, pins: [], image: null };
@@ -242,6 +253,7 @@ export function createMockBrowser(
       browserPictureInPictureListeners.clear();
       browserWindowListeners.clear();
       browserWindowModelListeners.clear();
+      browserAnnotateListeners.clear();
     },
   };
 }

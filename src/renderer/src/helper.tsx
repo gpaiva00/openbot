@@ -3,6 +3,7 @@ import { render } from "@solidjs/web";
 import { syncAppearance } from "./appearance-choice";
 import "./dev-worktree";
 import { AgentDockSurface } from "./features/agent-dock/AgentDockSurface";
+import { BrowserCommentSurface } from "./features/browser/BrowserCommentSurface";
 import { BrowserDockSurface } from "./features/browser/BrowserDockSurface";
 import { ComputerUseHighlightSurface } from "./features/computer-use/ComputerUseHighlightSurface";
 import { ComputerUsePermissionHelp, permissionFromQuery } from "./features/computer-use/ComputerUsePermissionHelp";
@@ -35,6 +36,12 @@ render(() => {
     return (
       <I18nProvider waitForLanguage>
         <BrowserDockSurface />
+      </I18nProvider>
+    );
+  if (surface === "browser-comment")
+    return (
+      <I18nProvider waitForLanguage>
+        <BrowserCommentSurface />
       </I18nProvider>
     );
   if (surface === "agent-dock")

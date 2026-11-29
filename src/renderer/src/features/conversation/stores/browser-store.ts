@@ -1,14 +1,18 @@
 import type {
   BrowserAnnotatePin,
   BrowserAnnotateResult,
+  BrowserCommentAction,
+  BrowserCommentPresentation,
   BrowserPreview,
   BrowserTab,
   BrowserTeachStep,
 } from "@openbot/contracts/ipc";
+import { BROWSER_COMMENT_LIMITS } from "@openbot/contracts/ipc";
 import { BROWSER_ANNOTATE_CAPABILITY } from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import { BROWSER_TEACH_CAPABILITY } from "@openbot/contracts/team-protocol/browser-teach-v1";
 import { BROWSER_USER_CONTROL_CAPABILITY } from "@openbot/contracts/team-protocol/browser-user-control-v1";
 import { TEAM_BROWSER_NAVIGATION_CAPABILITY } from "@openbot/contracts/team-protocol/current";
+import type { AppTranslate } from "@openbot/i18n";
 import { classifyFailure } from "@openbot/telemetry";
 import { toast } from "@openbot/ui";
 import type { AgentProfile } from "@openbot/ui/data";
@@ -124,6 +128,18 @@ function notesForAnnotatePins(
 function sameAnnotateNotes(previous: Record<string, string>, next: Record<string, string>): boolean {
   const keys = Object.keys(previous);
   return keys.length === Object.keys(next).length && keys.every((key) => previous[key] === next[key]);
+}
+
+function annotatePinLabel(t: AppTranslate, pin: BrowserAnnotatePin): string {
+  const label =
+    pin.role !== undefined && pin.name !== undefined
+      ? t("browser.annotate.pin.target", { role: pin.role, name: pin.name })
+      : pin.role !== undefined
+        ? t("browser.annotate.pin.role", { role: pin.role })
+        : pin.name !== undefined
+          ? t("browser.annotate.pin.name", { name: pin.name })
+          : t("browser.annotate.pin.spot");
+  return label.slice(0, BROWSER_COMMENT_LIMITS.label);
 }
 
 function canonicalBrowserUrl(url: string): string {
@@ -936,7 +952,9 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
         notes: Record<string, string>;
       };
   const [annotate, setAnnotate] = createSignal<BrowserAnnotateState | null>(null);
+  const [annotateCardPinId, setAnnotateCardPinId] = createSignal<string | null>(null);
   let annotatePinRequest = 0;
+  let lastCommentPresentation: string | null = null;
   const annotateTabId = createMemo(() => {
     const current = annotate();
     return current?.phase === "annotating" ? current.tabId : null;
@@ -995,14 +1013,29 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
           busy = false;
         });
     };
+    const stopChanged = browser.onAnnotateChanged((change) => {
+      if (stopped || change.tabId !== tabId) return;
+      applyAnnotatePins(tabId, change.pins);
+      if (change.pinId !== null) setAnnotateCardPinId(change.pinId);
+    });
+    const stopAction = conversationRuntime(deps.props).browserComment.onAction((action) => {
+      if (!stopped) handleBrowserCommentAction(tabId, action);
+    });
     read();
     const timer = window.setInterval(read, BROWSER_ANNOTATE_POLL_INTERVAL_MS);
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      stopChanged();
+      stopAction();
     };
   });
   function applyAnnotatePins(tabId: string, pins: readonly BrowserAnnotatePin[]) {
+    const previous = untrack(annotate);
+    if (previous?.phase === "annotating" && previous.tabId === tabId) {
+      const card = untrack(annotateCardPinId);
+      if (card !== null && !pins.some((pin) => pin.id === card)) setAnnotateCardPinId(null);
+    }
     setAnnotate((current) => {
       if (current?.phase !== "annotating" || current.tabId !== tabId) return current;
       const merged = mergeAnnotatePins(current.pins, pins);
@@ -1011,6 +1044,45 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       return { ...current, pins: merged, notes };
     });
   }
+  function handleBrowserCommentAction(tabId: string, action: BrowserCommentAction) {
+    const current = untrack(annotate);
+    if (current?.phase !== "annotating" || current.tabId !== tabId) return;
+    if (action.type === "text") {
+      setBrowserAnnotateNote(action.pinId, action.text);
+      return;
+    }
+    setAnnotateCardPinId(null);
+    if (action.type === "remove") void removeBrowserAnnotatePin(action.pinId);
+  }
+  createEffect(
+    () => {
+      const current = annotate();
+      const pinId = annotateCardPinId();
+      let presentation: BrowserCommentPresentation | null = null;
+      if (current?.phase === "annotating" && deps.props.server?.kind !== "remote" && pinId !== null) {
+        const pin = current.pins.find((entry) => entry.id === pinId);
+        if (pin) {
+          presentation = {
+            tabId: current.tabId,
+            pinId: pin.id,
+            label: annotatePinLabel(currentText().t, pin),
+            text: untrack(() => current.notes[pin.id] ?? ""),
+          };
+        }
+      }
+      return {
+        key: presentation === null ? null : `${presentation.tabId}\n${presentation.pinId}\n${presentation.label ?? ""}`,
+        presentation,
+      };
+    },
+    ({ key, presentation }) => {
+      if (key === lastCommentPresentation) return;
+      lastCommentPresentation = key;
+      void conversationRuntime(deps.props)
+        .browserComment.publishPresentation(presentation)
+        .catch(() => undefined);
+    },
+  );
   const browserAnnotate = (): BrowserAnnotateView | null => {
     const current = annotate();
     if (!current) return null;
@@ -1051,6 +1123,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       await conversationRuntime(deps.props).browser.startAnnotate(tabId);
       takenBrowserTabIds.add(tabId);
       annotatePinRequest += 1;
+      setAnnotateCardPinId(null);
       setAnnotate({
         phase: "annotating",
         tabId,
@@ -1104,6 +1177,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       const result = await conversationRuntime(deps.props).browser.stopAnnotate({ tabId, save });
       takenBrowserTabIds.delete(tabId);
       annotatePinRequest += 1;
+      setAnnotateCardPinId(null);
       setAnnotate(null);
       if (!save) return undefined;
       deps.panels.setActiveRightPanel("none");

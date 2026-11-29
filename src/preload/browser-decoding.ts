@@ -3,6 +3,7 @@ import {
   type AvatarHue,
   BROWSER_CONTROL_ACTIONS,
   BROWSER_CONTROL_DETAIL_ACTIONS,
+  type BrowserAnnotateChange,
   type BrowserAnnotatePin,
   type BrowserAnnotateResult,
   type BrowserBounds,
@@ -282,6 +283,15 @@ export function decodeBrowserAnnotatePins(value: unknown): BrowserAnnotatePin[] 
 export function decodeBrowserAnnotateResult(value: unknown): BrowserAnnotateResult {
   const result = decodeRecord(value, "browser annotate result");
   return { page: annotatePage(result.page), pins: annotatePins(result.pins), image: annotateImage(result.image) };
+}
+
+export function decodeBrowserAnnotateChange(value: unknown): BrowserAnnotateChange {
+  const change = decodeRecord(value, "browser annotate change");
+  return {
+    tabId: requiredString(change, "tabId"),
+    pins: annotatePins(change.pins),
+    pinId: nullableString(change, "pinId"),
+  };
 }
 
 function annotatePins(value: unknown): BrowserAnnotatePin[] {

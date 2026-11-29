@@ -15,8 +15,9 @@ import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isString } fr
 import { BROWSER_VIEW_MAX_CLIPBOARD_TEXT } from "@openbot/contracts/team-protocol/browser-view-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
-import { Deferred, Effect, Exit, Fiber, Option, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Scope, Semaphore } from "effect";
 import type { NativeImage, WebContents } from "electron";
+import type { BrowserAnnotateRect } from "./browser-annotate";
 import { annotateMarkersScript } from "./browser-annotate-markers";
 import {
   BROWSER_CARD_FIELDS,
@@ -413,6 +414,7 @@ const DIALOG_CLOSED_ERROR = "This dialog is closed. A person answered it, or the
 const DIALOG_FOR_PERSON_ERROR = "Only a person can answer this dialog in the tab. Ask the user to answer it.";
 
 export class BrowserCdpEngine {
+  readonly #annotateReads = Semaphore.makeUnsafe(1);
   readonly #contents: WebContents;
   #viewButton: "left" | "middle" | "right" | null = null;
   #pointer: { point: PointerPoint; sessionId: string | undefined } | null = null;
@@ -2842,6 +2844,7 @@ export class BrowserCdpEngine {
     const result = yield* read.pipe(
       Effect.timeoutOption(CLICK_READ_TIMEOUT_MS),
       Effect.catch(() => Effect.succeed(Option.none())),
+      this.#annotateReads.withPermit,
     );
     return Option.getOrNull(result);
   });
@@ -2849,15 +2852,34 @@ export class BrowserCdpEngine {
   readonly showAnnotatePins = Effect.fn("BrowserCdp.showAnnotatePins")(function* (
     this: BrowserCdpEngine,
     pins: readonly BrowserAnnotatePin[],
+    outline: BrowserAnnotateRect | null = null,
   ): Effect.fn.Return<void, BrowserOperationError> {
     yield* this.#leaseEffect((send) =>
       Effect.gen({ self: this }, function* () {
         const contextId = yield* automationContextId(send);
         yield* send("Runtime.evaluate", {
-          expression: annotateMarkersScript(pins),
+          expression: annotateMarkersScript(pins, outline),
           contextId,
           returnByValue: true,
         });
+      }),
+    );
+  });
+
+  readonly annotateScroll = Effect.fn("BrowserCdp.annotateScroll")(function* (
+    this: BrowserCdpEngine,
+  ): Effect.fn.Return<{ x: number; y: number }, BrowserOperationError> {
+    return yield* this.#leaseEffect((send) =>
+      Effect.gen({ self: this }, function* () {
+        const contextId = yield* automationContextId(send);
+        const read = yield* send("Runtime.evaluate", {
+          expression: "({ x: window.scrollX, y: window.scrollY })",
+          contextId,
+          returnByValue: true,
+        });
+        const value = recordValue(read.result)?.value;
+        if (!isDynamicRecord(value) || !isNumber(value.x) || !isNumber(value.y)) return { x: 0, y: 0 };
+        return { x: value.x, y: value.y };
       }),
     );
   });

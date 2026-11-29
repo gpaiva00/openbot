@@ -229,6 +229,7 @@ import type {
 } from "./ipc-attachments";
 import type { BitwardenConnectorStatus, BitwardenHostConnectInput } from "./ipc-bitwarden-connector";
 import type {
+  BrowserAnnotateChange,
   BrowserAnnotatePin,
   BrowserAnnotateRemoveInput,
   BrowserAnnotateResult,
@@ -255,6 +256,7 @@ import type {
   BrowserWindowEvent,
   BrowserWindowModel,
 } from "./ipc-browser";
+import type { BrowserCommentAction, BrowserCommentPresentation } from "./ipc-browser-comment";
 import type { BrowserDockAction, BrowserDockFrame, BrowserDockPresentation } from "./ipc-browser-dock";
 import type {
   AgentBrowserProfile,
@@ -960,6 +962,14 @@ export const IPC_ENDPOINTS = {
     setInteractive: request<SetDynamicIslandInteractiveInput, void>()("dynamic-island:set-interactive"),
     setInputRegion: request<AgentDockInputRect[], void>()("dynamic-island:set-input-region"),
     setXWayland: request<SetAgentDockXWaylandInput, void>()("dynamic-island:set-xwayland"),
+  },
+  browserComment: {
+    publishPresentation: request<BrowserCommentPresentation | null, void>()("browser-comment:publish-presentation"),
+    getPresentation: request<undefined, BrowserCommentPresentation | null>()("browser-comment:get-presentation"),
+    presentation: event<BrowserCommentPresentation | null>()("browser-comment:presentation"),
+    performAction: request<BrowserCommentAction, void>()("browser-comment:perform-action"),
+    action: event<BrowserCommentAction>()("browser-comment:action"),
+    setHeight: request<number, void>()("browser-comment:set-height"),
   },
   browserDock: {
     publishPresentation: request<BrowserDockPresentation | null, void>()("browser-dock:publish-presentation"),
@@ -1865,6 +1875,7 @@ export const IPC_ENDPOINTS = {
     listAnnotatePins: request<string, BrowserAnnotatePin[]>()("browser:annotate-pins"),
     removeAnnotatePin: request<BrowserAnnotateRemoveInput, BrowserAnnotatePin[]>()("browser:annotate-remove"),
     stopAnnotate: request<BrowserAnnotateStopInput, BrowserAnnotateResult>()("browser:annotate-stop"),
+    annotateChanged: event<BrowserAnnotateChange>()("browser:annotate-changed"),
     listTabs: request<undefined, BrowserTab[]>()("browser:list-tabs"),
     getDisplayState: request<undefined, BrowserDisplayState>()("browser:get-display-state"),
     getControlState: request<undefined, BrowserControlState>()("browser:get-control-state"),
@@ -2145,6 +2156,7 @@ export const IPC_GROUP_PATHS = {
   voice: "voice",
   dynamicIsland: "dynamicIsland",
   browserDock: "browserDock",
+  browserComment: "browserComment",
   agentDock: "agentDock",
   computerUse: "computerUse",
   macAutomation: "macAutomation",

@@ -1,7 +1,7 @@
 import type { BrowserAnnotatePin } from "@openbot/contracts/ipc";
+import { BROWSER_ANNOTATE_MARKER_SIZE, type BrowserAnnotateRect } from "./browser-annotate";
 
 const HOST_GLOBAL = "__openbotAnnotateMarkers";
-const MARKER_SIZE = 26;
 
 const HOST_STYLE: readonly (readonly [string, string])[] = [
   ["position", "absolute"],
@@ -18,12 +18,12 @@ const HOST_STYLE: readonly (readonly [string, string])[] = [
 
 const MARKER_STYLE: readonly (readonly [string, string])[] = [
   ["position", "absolute"],
-  ["width", `${MARKER_SIZE}px`],
-  ["height", `${MARKER_SIZE}px`],
+  ["width", `${BROWSER_ANNOTATE_MARKER_SIZE}px`],
+  ["height", `${BROWSER_ANNOTATE_MARKER_SIZE}px`],
   ["margin", "0"],
   ["padding", "0"],
   ["border", "0"],
-  ["border-radius", `${MARKER_SIZE}px`],
+  ["border-radius", `${BROWSER_ANNOTATE_MARKER_SIZE}px`],
   ["background", "#e11d48"],
   ["box-shadow", "0 0 0 2px #ffffff"],
   ["color", "#ffffff"],
@@ -32,14 +32,31 @@ const MARKER_STYLE: readonly (readonly [string, string])[] = [
   ["pointer-events", "none"],
 ];
 
-export function annotateMarkersScript(pins: readonly BrowserAnnotatePin[]): string {
+const OUTLINE_STYLE: readonly (readonly [string, string])[] = [
+  ["position", "absolute"],
+  ["margin", "0"],
+  ["padding", "0"],
+  ["box-sizing", "border-box"],
+  ["border", "2px solid #2563eb"],
+  ["background", "rgba(37, 99, 235, 0.12)"],
+  ["border-radius", "4px"],
+  ["pointer-events", "none"],
+];
+
+export function annotateMarkersScript(
+  pins: readonly BrowserAnnotatePin[],
+  outline: BrowserAnnotateRect | null = null,
+): string {
   const markers = pins.map((pin, index) => ({ x: pin.x, y: pin.y, label: String(index + 1) }));
+  const shape = outline && { x: outline.x, y: outline.y, width: outline.width, height: outline.height };
   return `(() => {
   const markers = ${JSON.stringify(markers)};
+  const outline = ${JSON.stringify(shape)};
   const hostStyle = ${JSON.stringify(HOST_STYLE)};
   const markerStyle = ${JSON.stringify(MARKER_STYLE)};
+  const outlineStyle = ${JSON.stringify(OUTLINE_STYLE)};
   const existing = globalThis.${HOST_GLOBAL};
-  if (markers.length === 0 && (!existing || !existing.host)) return true;
+  if (markers.length === 0 && !outline && (!existing || !existing.host)) return true;
   let host = existing && existing.host && existing.host.isConnected ? existing.host : null;
   let root = host ? existing.root : null;
   if (!host) {
@@ -51,7 +68,7 @@ export function annotateMarkersScript(pins: readonly BrowserAnnotatePin[]): stri
   }
   if (!host.isConnected) (document.body || document.documentElement).appendChild(host);
   while (root.firstChild) root.removeChild(root.firstChild);
-  if (markers.length === 0) {
+  if (markers.length === 0 && !outline) {
     host.remove();
     delete globalThis.${HOST_GLOBAL};
     return true;
@@ -59,12 +76,21 @@ export function annotateMarkersScript(pins: readonly BrowserAnnotatePin[]): stri
   const anchor = host.getBoundingClientRect();
   const scrollX = window.scrollX;
   const scrollY = window.scrollY;
+  if (outline) {
+    const element = document.createElement("div");
+    for (const [name, value] of outlineStyle) element.style.setProperty(name, value, "important");
+    element.style.setProperty("left", String(Math.round(outline.x - scrollX - anchor.left)) + "px", "important");
+    element.style.setProperty("top", String(Math.round(outline.y - scrollY - anchor.top)) + "px", "important");
+    element.style.setProperty("width", String(Math.max(0, Math.round(outline.width))) + "px", "important");
+    element.style.setProperty("height", String(Math.max(0, Math.round(outline.height))) + "px", "important");
+    root.appendChild(element);
+  }
   for (const marker of markers) {
     const element = document.createElement("div");
     element.textContent = marker.label;
     for (const [name, value] of markerStyle) element.style.setProperty(name, value, "important");
-    element.style.setProperty("left", String(Math.round(marker.x - scrollX - anchor.left - ${MARKER_SIZE / 2})) + "px", "important");
-    element.style.setProperty("top", String(Math.round(marker.y - scrollY - anchor.top - ${MARKER_SIZE / 2})) + "px", "important");
+    element.style.setProperty("left", String(Math.round(marker.x - scrollX - anchor.left - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
+    element.style.setProperty("top", String(Math.round(marker.y - scrollY - anchor.top - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
     root.appendChild(element);
   }
   return true;

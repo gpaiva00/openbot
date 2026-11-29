@@ -1,0 +1,56 @@
+html[data-surface="browser-comment"] body,
+html[data-surface="browser-comment"] #root {
+  background: transparent;
+}
+
+.browser-comment-surface {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+
+.browser-comment-card-host {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.browser-comment-card {
+  width: 360px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--openbot-space-2);
+  padding: var(--openbot-space-3);
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card);
+  background: var(--openbot-bg-sheet);
+  box-shadow: var(--openbot-shadow-card);
+  color: var(--openbot-text-primary);
+}
+
+.browser-comment-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-font-size-sm);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-comment-input {
+  field-sizing: content;
+  max-height: calc(6 * 1.4em + 16px);
+  min-height: calc(1.4em + 16px);
+  resize: none;
+  overflow-y: auto;
+}
+
+.browser-comment-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--openbot-space-1);
+}

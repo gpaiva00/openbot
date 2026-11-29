@@ -1438,6 +1438,14 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     getChatWindows: async () => [],
     onChatWindows: () => () => undefined,
     onQuitShortcutHint: () => () => undefined,
+    browserComment: {
+      publishPresentation: async () => undefined,
+      getPresentation: async () => null,
+      onPresentation: () => () => undefined,
+      performAction: async () => undefined,
+      onAction: () => () => undefined,
+      setHeight: async () => undefined,
+    },
     browserDock: {
       publishPresentation: async () => undefined,
       getPresentation: async () => null,

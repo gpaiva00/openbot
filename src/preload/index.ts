@@ -259,7 +259,9 @@ import {
   decodeWorkflowNotificationOpenedEvent,
 } from "./app-decoding";
 import { decodeBackgroundProcesses } from "./background-process-decoding";
+import { decodeBrowserCommentAction, decodeBrowserCommentPresentation } from "./browser-comment-decoding";
 import {
+  decodeBrowserAnnotateChange,
   decodeBrowserAnnotatePins,
   decodeBrowserAnnotateResult,
   decodeBrowserBounds,
@@ -864,6 +866,14 @@ const openbotApi: OpenBotDesktopApi = {
     signOutProvider: decodeAgentStatusFromMain,
     providerUsageResets: decodeProviderUsageResetsFromMain,
     resetProviderUsage: decodeProviderUsageResetOutcomeFromMain,
+  }),
+  browserComment: bridgeGroup(IPC_ENDPOINTS.browserComment, {
+    publishPresentation: decodeVoid,
+    getPresentation: decodeBrowserCommentPresentation,
+    presentation: decodeBrowserCommentPresentation,
+    performAction: decodeVoid,
+    action: decodeBrowserCommentAction,
+    setHeight: decodeVoid,
   }),
   browserDock: bridgeGroup(IPC_ENDPOINTS.browserDock, {
     publishPresentation: decodeVoid,
@@ -1628,6 +1638,7 @@ const openbotApi: OpenBotDesktopApi = {
       listAnnotatePins: decodeBrowserAnnotatePins,
       removeAnnotatePin: decodeBrowserAnnotatePins,
       stopAnnotate: decodeBrowserAnnotateResult,
+      annotateChanged: decodeBrowserAnnotateChange,
       listTabs: decodeBrowserTabs,
       getDisplayState: decodeBrowserDisplayState,
       getControlState: decodeBrowserControlState,

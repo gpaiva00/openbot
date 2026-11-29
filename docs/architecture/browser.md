@@ -319,16 +319,22 @@ keeps the pins in memory for that tab, at most 20. It refuses a secret tab, a pr
 without an owner agent, a filled card, a page that is not http(s), and a tab that records a task; the
 recording of a task also refuses a tab with comments. Each left press adds one pin, and the page gets
 no press: the host prevents the mouse down, the mouse up and the context menu (`before-mouse-event`,
-`#annotatePress`). The host reads the role and the name of the control under the press in the CDP
-automation world, with a 1 second limit, through open shadow roots and into frames, also frames of
-another process; a press in a live view gives its point in the page's pixels. A press outside a
-control, on a password field, or on a field whose `autocomplete` is a password, a one-time code or a
-card value gives a pin with no role and no name, which reads as a spot on the page. A field gives its
-label, never its value, and key presses are never read; a name is scrubbed and cut at 120 characters.
-A pin's `x` and `y` are document CSS pixels (the press point plus the scroll), finite, at least 0 and
-rounded. The markers are a closed shadow root with `aria-hidden` and no pointer events, drawn in the
-automation world, so the page's own world cannot read them and a press on a marker is a press on the
-page. A marker shows the position of its pin plus 1, and a removed pin renumbers the others.
+`#annotatePress`). A press on a marker opens the card of that marker and adds no pin. The host reads
+the role and the name of the control or element under the press in the CDP automation world, with a 1
+second limit, through open shadow roots and into frames, also frames of another process; a press in a
+live view gives its point in the page's pixels. A press inside a control gives that control's role,
+name and box. Else the element itself gives them: an explicit role, else the tag (`heading`,
+`paragraph`, `image`, `listitem`, `cell`, `region`, `article`, `navigation`, `banner`, `contentinfo`,
+`complementary`, `main`, `form`, `figure`, `table`), else `text` when it has its own text, else
+`section`. A press on `html` or `body`, on a password field, or on a field whose `autocomplete` is a
+password, a one-time code or a card value gives a pin with no role and no name, which reads as a spot
+on the page. A field gives its label, never its value, and another element gives its `aria-label`,
+`aria-labelledby`, `alt`, `title` or `innerText` when it holds no field; key presses are never read; a
+name is scrubbed and cut at 120 characters. A pin's `x` and `y` are document CSS pixels (the press
+point plus the scroll), finite, at least 0 and rounded. The markers and the hover outline are a
+closed shadow root with `aria-hidden` and no pointer events, drawn in the automation world, so the
+page's own world cannot read them. A marker shows the position of its pin plus 1, and a removed pin
+renumbers the others.
 
 The pins end with the control of the tab, with a new document, and with a new origin or path in the
 same document; a change of only the query or the hash keeps them. Only the holder that started the

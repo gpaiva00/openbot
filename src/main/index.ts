@@ -84,6 +84,7 @@ import { attachmentIpcHandlers } from "./ipc/attachment-handlers";
 import { backgroundProcessIpcHandlers } from "./ipc/background-process-handlers";
 import { billingIpcHandlers } from "./ipc/billing-handlers";
 import { bitwardenConnectorIpcHandlers } from "./ipc/bitwarden-connector-handlers";
+import { browserCommentIpcHandlers } from "./ipc/browser-comment-handlers";
 import { browserDockIpcHandlers } from "./ipc/browser-dock-handlers";
 import { browserIpcHandlers } from "./ipc/browser-handlers";
 import { channelFolderIpcHandlers } from "./ipc/channel-folder-handlers";
@@ -732,6 +733,7 @@ function registerIpcHandlers({
   detachedBrowserWindow,
   localSignIn,
   browserDock,
+  browserComment,
   browserView,
   updater,
   setupFile,
@@ -893,6 +895,7 @@ function registerIpcHandlers({
       setXWayland: (enabled) => setAboveAppsXWayland(app.getPath("userData"), "agent-dock", enabled),
     }),
     ...browserDockIpcHandlers({ browserDock }),
+    ...browserCommentIpcHandlers({ browserComment }),
     ...computerUseIpcHandlers({
       cuaDriver,
       openExternal: (url) => shell.openExternal(url),

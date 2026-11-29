@@ -11,6 +11,8 @@ import type {
   AppBehaviorPreferenceChange,
   AppFontFamily,
   AvatarColor,
+  BrowserCommentAction,
+  BrowserCommentPresentation,
   BrowserDockAction,
   BrowserDockFrame,
   BrowserDockPresentation,
@@ -78,6 +80,9 @@ import {
   isAppLogoColor,
   isAppThemePaletteId,
   isAvatarColor,
+  isBrowserCommentAction,
+  isBrowserCommentHeight,
+  isBrowserCommentPresentation,
   isBrowserDockAction,
   isBrowserDockFrame,
   isBrowserDockPresentation,
@@ -332,6 +337,21 @@ export function parseDynamicIslandAction(input: unknown): DynamicIslandAction {
 export function parseBrowserTakeoverPage(input: unknown): BrowserTakeoverPage {
   if (isBrowserTakeoverPage(input)) return input;
   throw new Error("Browser takeover page is invalid.");
+}
+
+export function parseBrowserCommentPresentation(input: unknown): BrowserCommentPresentation | null {
+  if (input === null || isBrowserCommentPresentation(input)) return input;
+  throw new Error("Browser comment presentation is invalid.");
+}
+
+export function parseBrowserCommentAction(input: unknown): BrowserCommentAction {
+  if (isBrowserCommentAction(input)) return input;
+  throw new Error("Browser comment action is invalid.");
+}
+
+export function parseBrowserCommentHeight(input: unknown): number {
+  if (isBrowserCommentHeight(input)) return input;
+  throw new Error("Browser comment height is invalid.");
 }
 
 export function parseBrowserDockPresentation(input: unknown): BrowserDockPresentation | null {

@@ -1,6 +1,6 @@
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { Effect } from "effect";
-import { ANNOTATE_TEXT_CHARACTERS, type BrowserAnnotateTarget } from "./browser-annotate";
+import { ANNOTATE_TEXT_CHARACTERS, type BrowserAnnotateRect, type BrowserAnnotateTarget } from "./browser-annotate";
 import {
   automationContextId,
   frameAutomationContextId,
@@ -44,6 +44,53 @@ const clickTargetScript = `(hit) => {
     text(target.getAttribute("title")) ||
     text(target.getAttribute("alt"));
   return { role, name: name.slice(0, ${USER_BROWSING_TEXT_CHARACTERS * 2}) };
+}`;
+
+const annotateTargetScript = `(hit) => {
+  const text = (value) => (value || "").replace(/\\s+/g, " ").trim();
+  const controlRoles = ["link", "button", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "checkbox", "radio", "switch", "treeitem", "textbox", "searchbox", "combobox", "slider", "spinbutton"];
+  const controls = ["a[href]", "button", "input", "select", "textarea", "summary", "label", "[contenteditable]", ...controlRoles.map((role) => '[role="' + role + '"]')].join(",");
+  let control = null;
+  for (let node = hit; node && !control; node = node.getRootNode().host || null)
+    control = node.closest(controls);
+  const element = control || hit;
+  if (!element || element === document.documentElement || element === document.body) return { rect: null, target: null };
+  const tag = element.tagName.toLowerCase();
+  const type = (element.getAttribute("type") || "").toLowerCase();
+  const autocomplete = element.getAttribute("autocomplete") || "";
+  const sensitive = (tag === "input" && type === "password") || /password|one-time-code|cc-/.test(autocomplete);
+  const box = element.getBoundingClientRect();
+  const rect = { x: box.left, y: box.top, width: box.width, height: box.height };
+  if (sensitive) return { rect, target: null };
+  const inputRoles = { checkbox: "checkbox", radio: "radio", button: "button", submit: "button", reset: "button", image: "button", range: "slider", search: "searchbox" };
+  const tagRoles = { a: "link", button: "button", select: "combobox", textarea: "textbox", summary: "button", label: "label" };
+  const ariaRoles = { h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", p: "paragraph", img: "image", li: "listitem", td: "cell", th: "cell", section: "region", article: "article", nav: "navigation", header: "banner", footer: "contentinfo", aside: "complementary", main: "main", form: "form", figure: "figure", table: "table" };
+  const tree = element.getRootNode();
+  const byId = (id) => (typeof tree.getElementById === "function" ? tree : document).getElementById(id);
+  const labelled = text((element.getAttribute("aria-labelledby") || "").split(/\\s+/).map((id) => byId(id)?.textContent || "").join(" "));
+  const ownLabel = text(element.getAttribute("aria-label")) || labelled;
+  const hasField = element.isContentEditable || element.querySelector("input,select,textarea,[contenteditable]") !== null;
+  if (control) {
+    const editable = element.isContentEditable || tag === "textarea" || (tag === "input" && !["checkbox", "radio", "button", "submit", "reset", "image", "range"].includes(type)) || tag === "select";
+    const fieldLabel = () => text([...(element.labels || [])].map((label) => label.textContent).join(" ")) || text(element.getAttribute("placeholder"));
+    const valueNamed = tag === "input" && ["button", "submit", "reset"].includes(type);
+    const role = element.getAttribute("role") || (tag === "input" ? inputRoles[type] || "textbox" : tagRoles[tag]) || tag;
+    const name =
+      ownLabel ||
+      (editable || (tag === "input" && !valueNamed) ? fieldLabel() : "") ||
+      (valueNamed ? text(element.value) : "") ||
+      (!editable && !hasField ? text(element.innerText) : "") ||
+      text(element.getAttribute("title")) ||
+      text(element.getAttribute("alt"));
+    return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) } };
+  }
+  const role = element.getAttribute("role") || ariaRoles[tag] || (text(element.innerText) ? "text" : "section");
+  const name =
+    ownLabel ||
+    text(element.getAttribute("alt")) ||
+    text(element.getAttribute("title")) ||
+    (hasField ? "" : text(element.innerText));
+  return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) } };
 }`;
 
 const clickScript = (point: { x: number; y: number } | null, byHover: boolean) => `(() => {
@@ -112,7 +159,8 @@ const annotateScript = (point: { x: number; y: number } | null, byHover: boolean
       frameTop: box.top + hit.clientTop + (parseFloat(style.paddingTop) || 0),
     };
   }
-  return { scrollX, scrollY, target: (${clickTargetScript})(hit) };
+  const annotated = (${annotateTargetScript})(hit);
+  return { scrollX, scrollY, target: annotated.target, rect: annotated.rect };
 })()`;
 
 export const readClickTarget = Effect.fn("Browser.readClickTarget")(function* (
@@ -168,6 +216,7 @@ export const readClickTarget = Effect.fn("Browser.readClickTarget")(function* (
 export interface BrowserAnnotatePointRead {
   point: { x: number; y: number };
   target: BrowserAnnotateTarget | null;
+  rect: BrowserAnnotateRect | null;
 }
 
 export const readAnnotatePoint = Effect.fn("Browser.readAnnotatePoint")(function* (
@@ -198,7 +247,11 @@ export const readAnnotatePoint = Effect.fn("Browser.readAnnotatePoint")(function
     }
     if (!isNumber(value.frameLeft) || !isNumber(value.frameTop)) {
       const target = isDynamicRecord(value.target) ? annotateTarget(value.target) : null;
-      return { point: { x: pageX + scrollX, y: pageY + scrollY }, target };
+      return {
+        point: { x: pageX + scrollX, y: pageY + scrollY },
+        target,
+        rect: annotateRect(value.rect, offsetX + scrollX, offsetY + scrollY),
+      };
     }
     const owner = yield* send(
       "Runtime.evaluate",
@@ -234,6 +287,12 @@ export const readAnnotatePoint = Effect.fn("Browser.readAnnotatePoint")(function
   }
   return null;
 });
+
+function annotateRect(value: unknown, offsetX: number, offsetY: number): BrowserAnnotateRect | null {
+  if (!isDynamicRecord(value)) return null;
+  if (!isNumber(value.x) || !isNumber(value.y) || !isNumber(value.width) || !isNumber(value.height)) return null;
+  return { x: value.x + offsetX, y: value.y + offsetY, width: value.width, height: value.height };
+}
 
 function annotateTarget(value: { role?: unknown; name?: unknown }): BrowserAnnotateTarget | null {
   if (!isString(value.role)) return null;

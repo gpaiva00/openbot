@@ -182,6 +182,7 @@ import { BillingDesktopService } from "./billing-service";
 import { managedBitwardenCli } from "./bitwarden-cli-installer";
 import { BitwardenConnectorService } from "./bitwarden-connector-service";
 import { BitwardenConnectorStore } from "./bitwarden-connector-store";
+import { BrowserCommentOverlay } from "./browser-comment-overlay";
 import { BrowserDockOverlay } from "./browser-dock-overlay";
 import { BrowserEgressClient } from "./browser-egress-client";
 import { BrowserEgressHost } from "./browser-egress-host";
@@ -348,6 +349,7 @@ import {
   createComputerUsePermissionHelpWindow,
   createDynamicIslandWindow,
   loadAgentDockRenderer,
+  loadBrowserCommentRenderer,
   loadBrowserDockRenderer,
   loadComputerUseHighlightRenderer,
   loadComputerUsePermissionHelpRenderer,
@@ -623,6 +625,7 @@ const TEARDOWN_ORDER = {
   detachedBrowserWindow: 40.5,
   localSignIn: 41,
   browserDock: 42,
+  browserComment: 43,
   browserView: 45,
   providerDetection: 48,
   providerRuntimes: 50,
@@ -728,6 +731,7 @@ export interface ApplicationServices {
   detachedBrowserWindow: DetachedBrowserWindow;
   localSignIn: LocalSignInWindows;
   browserDock: BrowserDockOverlay;
+  browserComment: BrowserCommentOverlay;
   browserView: BrowserViewClient;
   updater: UpdateService;
   describeRestartReadiness: () => RestartReadiness;
@@ -1524,11 +1528,38 @@ export async function createApplicationServices({
     load: loadBrowserDockRenderer,
     forwardShortcut: (input) => windows.handleQuitShortcut(mainWindow, input) || browser.forwardDockShortcut(input),
   });
-  browser.setMainPageListener((page) => browserDock.setPage(page));
+  const browserComment = new BrowserCommentOverlay({
+    mainWindow,
+    preloadPath: join(__dirname, "../preload/index.cjs"),
+    load: loadBrowserCommentRenderer,
+    forwardShortcut: (input) => windows.handleQuitShortcut(mainWindow, input) || browser.forwardDockShortcut(input),
+    locate: (tabId, pinId) => browser.annotateCard(tabId, pinId, { kind: "local" }),
+    allowed: (tabId) => browser.annotateCardAllowed(tabId),
+    openCard: (tabId, pinId) => {
+      browser.annotateCard(tabId, pinId, { kind: "local" });
+    },
+    closeCard: (tabId) => browser.closeAnnotateCard(tabId),
+    focusPage: (tabId) => browser.focusPage(tabId),
+  });
+  browser.setMainPageListener((page) => {
+    browserDock.setPage(page);
+    browserComment.setPage(page);
+  });
+  const stopAnnotateChanged = browser.onAnnotateChanged((tabId, pins, pinId) =>
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateChanged, { tabId, pins, pinId }),
+  );
+  const stopAnnotateScroll = browser.onAnnotateScroll((tabId, scroll) => browserComment.setScroll(tabId, scroll));
+  const stopAnnotateEnded = browser.onAnnotateEnded((tabId) => browserComment.endSession(tabId));
+  const stopAnnotateCardClosed = browser.onAnnotateCardClosed((tabId) => browserComment.endSession(tabId));
   teardown.push(TEARDOWN_ORDER.browserDock, "the browser dock", () => {
     browser.setMainPageListener(null);
+    stopAnnotateChanged();
+    stopAnnotateScroll();
+    stopAnnotateEnded();
+    stopAnnotateCardClosed();
     browserDock.destroy();
   });
+  teardown.push(TEARDOWN_ORDER.browserComment, "the browser comment card", () => browserComment.destroy());
   browser.onChanged((tabs, activeTabId) => forwardBrowserDisplayState(LOCAL_SERVER_ID, { tabs, activeTabId }));
   const setupFile = join(app.getPath("userData"), SETUP_FILE);
   const analyticsPreferenceFile = join(app.getPath("userData"), ANALYTICS_PREFERENCE_FILE);
@@ -4590,6 +4621,7 @@ export async function createApplicationServices({
     detachedBrowserWindow,
     localSignIn,
     browserDock,
+    browserComment,
     browserView,
     updater,
     setupFile,
