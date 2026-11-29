@@ -309,6 +309,51 @@ menu item is not in a channel and not on mobile: a task of many steps on a web p
 phone. `bun scripts/browser-user-control-e2e.ts` covers the recording, and
 `bun run test:team-api-routes` covers the routes.
 
+"Comment on page" (composer `+` menu and the page menu, `browser-annotate-v1`, protocol 10) puts
+numbered pins with notes on a page that a person shows the agent. It needs an agent and also
+`browser-user-control-v1`, and it is not in a channel and not on mobile. The menu item opens the full
+view with an annotate bar above the page (`BrowserAnnotateBar`) and no dock. The bar shows the intro
+and "Start comments" while the tab shows no http(s) page; a tab that already shows one starts at
+once (`startBrowserAnnotate`). `BrowserHost.startAnnotate` gives the agent's tab to the person and
+keeps the pins in memory for that tab, at most 20. It refuses a secret tab, a private tab, a tab
+without an owner agent, a filled card, a page that is not http(s), and a tab that records a task; the
+recording of a task also refuses a tab with comments. Each left press adds one pin, and the page gets
+no press: the host prevents the mouse down, the mouse up and the context menu (`before-mouse-event`,
+`#annotatePress`). The host reads the role and the name of the control under the press in the CDP
+automation world, with a 1 second limit, through open shadow roots and into frames, also frames of
+another process; a press in a live view gives its point in the page's pixels. A press outside a
+control, on a password field, or on a field whose `autocomplete` is a password, a one-time code or a
+card value gives a pin with no role and no name, which reads as a spot on the page. A field gives its
+label, never its value, and key presses are never read; a name is scrubbed and cut at 120 characters.
+A pin's `x` and `y` are document CSS pixels (the press point plus the scroll), finite, at least 0 and
+rounded. The markers are a closed shadow root with `aria-hidden` and no pointer events, drawn in the
+automation world, so the page's own world cannot read them and a press on a marker is a press on the
+page. A marker shows the position of its pin plus 1, and a removed pin renumbers the others.
+
+The pins end with the control of the tab, with a new document, and with a new origin or path in the
+same document; a change of only the query or the hash keeps them. Only the holder that started the
+comments can read the pins, remove one and end them: another person reads no pin, removes nothing and
+gets `{ page: null, pins: [], image: null }`. The notes (at most 2,000 characters) live only in the
+client, which reads the pins from the host every 500 ms (`listAnnotatePins`) and sends no note before
+the send. `stopAnnotate` with `save` gives the tab back and answers `{ page, pins, image }`. `image`
+is a `data:image/png;base64,` URL of the visible part of the page, not of the full page, at CSS
+pixels and with the markers, with a 10 second limit; a pin outside the visible part is not in the
+picture. A longer data URL is scaled down in up to 16 steps to at most 1,400,000 characters, because
+a JSON frame is at most 2 MiB, and a picture that still does not fit is null. A secret tab, a filled
+card and a shown secret give no picture. `page` is the http(s)
+URL without credentials, query and hash. On Send the client sends one short user message
+(`browser.annotate.message`) with the picture `page-comments.png` and the text file
+`page-comments.txt` (`browser-annotate-message.ts`, `sendCardFiles`): the page, then one line for each
+pin with its number, the role and the name, and the note. It closes the full view so that the chat
+shows. A Send with no note in any pin shows a toast and sends nothing, and a stop with no pin shows a
+toast. A discarded comment is sent to nobody, and when the chat cannot send, the text goes to the
+draft. The host keeps no pin after the stop. The mode also ends when the person opens another agent's
+chat. The routes are `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`), `/pins`
+(`{ tabId }`, answers `{ pins }`), `/remove` (`{ tabId, pinId }`, answers `{ pins }`) and `/stop`
+(`{ tabId, save }`); the IPC endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin` and
+`stopAnnotate` mirror them. `bun scripts/browser-user-control-e2e.ts` covers the comments, and
+`bun run test:team-api-routes` covers the routes.
+
 When the first read of a snapshot finds a loading marker that a person can see (`aria-busy="true"`,
 or a class that contains `skeleton` or `shimmer`), the snapshot waits in the page until the markers
 go and the DOM is unchanged for 150 ms, for up to 2 seconds, and reads again (`browser-settle.ts`).

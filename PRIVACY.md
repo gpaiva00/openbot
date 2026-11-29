@@ -146,6 +146,12 @@ When a user selects "Teach a task" and saves the recording, OpenBot sends the ag
 message with the steps in an attached text file: the host, path and title of each page, and the role and name of each control
 that the user clicked. The steps have no query, no typed text and no field value. A discarded
 recording is sent to nobody.
+When a user comments on a page and sends the comments, OpenBot sends the agent's provider a message
+with a picture of the visible part of the page with the numbered pins, and an attached text file:
+the page address without the query and the hash, and for each pin its number, the role and name of
+the control, and the note that the user wrote. The text file has no field value. The picture shows
+what the page shows, which can include text that is typed in a field. A discarded comment is sent to
+nobody.
 When a request needs where the user is, an agent can ask for the user's location with a card in the
 chat. Nothing is sent until a person answers the card. An agent cannot ask in a channel or an external
 chat. On the mobile app, **Share once** reads the phone's location (latitude, longitude, accuracy and

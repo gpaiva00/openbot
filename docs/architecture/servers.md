@@ -1007,6 +1007,15 @@ the recording, and `POST /v1/browser/teach/stop` (`{ tabId, save }`) gives the t
 gets no step and changes nothing. A client shows the action only when the host also has
 `browser-user-control-v1`.
 
+`browser-annotate-v1` (protocol 10 only) lets a member put numbered comments on a page in an agent's
+tab that they can see: `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`) takes the tab for
+the member, `/pins` (`{ tabId }`) and `/remove` (`{ tabId, pinId }`) answer `{ pins }`, at most 20,
+and `/stop` (`{ tabId, save }`) gives the tab back and answers `{ page, pins, image }`. `image` is a
+PNG data URL of the visible part of the page with the pins, at most 1,400,000 characters, and `page`
+has no query, no hash and no credentials. Only the session that started the comments can read or
+change them; another session gets no pin and changes nothing. A client shows the action only when the
+host also has `browser-user-control-v1`.
+
 `browser-page-state-v1` adds `POST /v1/browser/page-state` (empty body) and `POST /v1/browser/stop`
 (`{ tabId }`). Both answer with `{ tabs: [{ tabId, canGoBack, canGoForward }] }`, and each change
 sends `browser-page-state-changed` with the same list. A stop ends the load at once, before the queued
@@ -1234,6 +1243,7 @@ host advertises a capability only when its `TeamApiAdmin` member exists.
 | `memory-review-v1` | Read and set how often the host's agents review their memories in the background, or Off | `hostAdmin` |
 | `browsing-memory-v1` | Read and set whether the host records what a person does in an agent's browser tab that they hold, for the memory review of that agent. Protocol 9 only | `hostAdmin` |
 | `browser-teach-v1` | Start and stop the recording of a task that a member shows in an agent's browser tab. The steps go only to the session that started it. Protocol 9 only | none: each member, for a tab they can see |
+| `browser-annotate-v1` | Put numbered comments on a page in an agent's browser tab, with a picture of the visible part of the page. The comments go only to the session that started them. Protocol 10 only | none: each member, for a tab they can see |
 | `skill-learning-v1` | Read and set whether the memory reviews of the host's agents save the skills they learn, ask first, or do not look for skills. Sends the skill name of a skill question in chat messages, and saves that skill on Save (any member with chat level). Protocol 9 only | `hostAdmin`, `agent.saveSkillSuggestion` |
 | `feedback-withdraw-v1` | Remove on a feedback thank-you card in an agent's own chat (the owner only, who approves each report). The host takes the report off GitHub with its own OpenBot account, which sent it, and changes the card for every member. Protocol 9 only | `agent.withdrawFeedback` |
 | `agent-notification-levels-v1` | Read and set the member's own notification level of the server and of each agent | none: each member, own levels only |
