@@ -31,8 +31,10 @@ export function BrowserAnnotateBar(props: BrowserAnnotateBarProps) {
       }
       const added = ids.find((id) => !knownIds.includes(id));
       knownIds = ids;
-      if (added === undefined || bar?.contains(document.activeElement) !== true) return;
-      inputs.get(added)?.focus();
+      if (added === undefined) return;
+      const input = inputs.get(added);
+      input?.scrollIntoView({ block: "nearest" });
+      if (bar?.contains(document.activeElement) === true) input?.focus();
     },
   );
   return (
