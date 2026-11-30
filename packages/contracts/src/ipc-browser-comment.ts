@@ -1,6 +1,6 @@
 import { isBoundedString, isFiniteNumber, isIdentifier, isNullableBoundedString } from "./ipc-bounded-values";
 import type { PageComment, PageCommentState } from "./ipc-page-comments";
-import { isPageComment, PAGE_COMMENT_STATES } from "./ipc-page-comments";
+import { isPageComment, PAGE_COMMENT_LIMITS, PAGE_COMMENT_STATES } from "./ipc-page-comments";
 import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isString } from "./runtime-values";
 
 export const BROWSER_COMMENT_LIMITS = {
@@ -320,6 +320,8 @@ function isListRows(value: unknown): value is BrowserCommentListRow[] {
           "onPage",
           "answered",
           "hasNewReply",
+          "authorName",
+          "own",
         ])
       )
         return false;
@@ -338,7 +340,9 @@ function isListRows(value: unknown): value is BrowserCommentListRow[] {
         isBoundedString(entry.createdAt, 64) &&
         isBoolean(entry.onPage) &&
         isBoolean(entry.answered) &&
-        isBoolean(entry.hasNewReply)
+        isBoolean(entry.hasNewReply) &&
+        (entry.authorName === undefined || isNullableBoundedString(entry.authorName, PAGE_COMMENT_LIMITS.authorName)) &&
+        (entry.own === undefined || isBoolean(entry.own))
       );
     })
   );

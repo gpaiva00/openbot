@@ -149,7 +149,22 @@ describe("browser comment handlers", () => {
     call("publishPanel", MAIN_ID, {
       kind: "list",
       tabId: "tab-1",
-      rows: [],
+      rows: [
+        {
+          id: "comment-1",
+          number: 1,
+          page: "https://shop.example/orders",
+          authorName: "Ana",
+          text: "Change the total",
+          state: "sent",
+          replies: 1,
+          createdAt: "2026-11-02T09:00:00.000Z",
+          onPage: true,
+          own: false,
+          answered: true,
+          hasNewReply: false,
+        },
+      ],
       agentName: null,
       agentAvatar: null,
       author: null,

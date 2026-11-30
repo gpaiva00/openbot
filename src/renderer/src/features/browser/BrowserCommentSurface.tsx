@@ -221,9 +221,10 @@ export function BrowserCommentSurface() {
     const current = view === "panel" ? panel() : presentation();
     if (current === null) return;
     const card = host?.firstElementChild;
-    const cardHeight = card instanceof HTMLElement ? card.getBoundingClientRect().bottom : 0;
+    const top = host?.getBoundingClientRect().top ?? 0;
+    const cardHeight = card instanceof HTMLElement ? card.getBoundingClientRect().bottom - top : 0;
     const menuHeights = [...document.querySelectorAll<HTMLElement>(".ui-action-menu")].map(
-      (menu) => menu.getBoundingClientRect().bottom,
+      (menu) => menu.getBoundingClientRect().bottom - top,
     );
     const next = browserCommentViewHeight(cardHeight, menuHeights, current.maxHeight ?? BROWSER_COMMENT_LIMITS.height);
     if (next === lastHeight) return;
