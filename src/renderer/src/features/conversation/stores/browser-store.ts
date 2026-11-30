@@ -1507,7 +1507,10 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
           .capture(tabId)
           .catch(() => null);
       }
-      const files = browserCommentFiles(t, page, comments, numbers, image);
+      const files = browserCommentFiles(t, page, comments, numbers, image, {
+        comment: commentIsOwn,
+        reply: commentReplyIsOwn,
+      });
       const target = { agentId, serverId: deps.props.server?.id ?? "local" };
       const receipt: SendReceipt = {
         onAccepted: (messageId) => {

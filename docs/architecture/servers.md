@@ -1031,8 +1031,8 @@ answers `{ image }`), `pin-remove` (`{ tabId, pinId }`), `scroll` (`{ tabId, com
 (`{ tabId, x, y }`, answers `{ commentId }`) and `seen` (`{ commentIds }`). `image` is a PNG data URL
 of the visible part of the page with the markers, at most 1,400,000 characters. The host draws the
 outline for a remote holder in the streamed page, at most one read each 80 ms for a tab. The client
-uses the scroll and viewport fields to put its DOM cards and markers over the live view. In the web
-client the cards use the composer voice path. Each change
+uses the scroll and viewport fields to put its DOM cards and markers over the live view. The web
+client has no dictation in the cards. Each change
 sends `page-comments-changed { agentId, page }` to the members that can see the agent. A draft is private to
 its author until it is sent: `list`, `list-all`, `state`, the markers and the counts show only sent
 and resolved comments and the member's own drafts. The person at the host sees only drafts with no
@@ -1042,7 +1042,7 @@ replies and the author names of sent comments are shared with everyone who can s
 tab, like the agent's chat. The author name is the member's name, else the username, else null; an
 e-mail address is never saved. A member changes only their own comment and reply. A comment thread
 can be deleted by its author, the person at the host, or a member with manage access to the agent. An
-agent reply cannot be edited or removed alone. Anyone with access can resolve or reopen a comment. A
+agent reply cannot be edited or removed alone. Anyone with chat access can resolve or reopen a comment. A
 client shows the action only when the host also has `browser-user-control-v1`.
 
 `browser-page-state-v1` adds `POST /v1/browser/page-state` (empty body) and `POST /v1/browser/stop`

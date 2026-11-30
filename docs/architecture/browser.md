@@ -397,7 +397,7 @@ size, draws no marker, and the list says that the comment is not on the page now
 
 `scrollToComment` scrolls the marker to the middle of the viewport. The notes (at most 2,000
 characters) live only in the client, which reads the pins from the host every 500 ms
-(`listAnnotatePins`) and sends no note before the send. `stopAnnotate` with `save` answers
+(`listAnnotateState`) and sends no note before the send. `stopAnnotate` with `save` answers
 `{ page, pins, image }` as before. `image` is a `data:image/png;base64,` URL of the visible part of
 the page at CSS pixels with the markers, with a 10 second limit and at most 1,400,000 characters. A
 secret tab, a filled card and a shown secret give no picture. `page` is the http(s) URL without
@@ -445,7 +445,7 @@ An unsaved text stays while the mode stays on and the same page shows.
 
 The thread card shows each entry with its author, avatar and relative time. The first entry has
 Resolve, a "…" menu and Close. The "…" menu has Edit and Delete thread; a reply of the person has
-Edit and Delete, and a reply of the agent has Delete. Edit changes any comment or reply of the person,
+Edit and Delete, and a reply of the agent has no menu. Edit changes any comment or reply of the person,
 also after it was sent, in an inline text area with Cancel and Save; Enter saves, Shift+Enter adds a
 line and Escape cancels. An edited comment keeps its state and shows "edited". An edit sends nothing.
 Delete asks in a centered modal over the page. For a thread: "Delete this comment thread?" with "The
@@ -467,7 +467,8 @@ ends or pauses, or the overlay is destroyed, the recording stops and the microph
 
 A send builds one short message with the page host and path, and attaches `page-comments.txt` and,
 when the capture gives one, `page-comments.png`. The text file has the page address, then for each
-comment its number, its comment id, the role and name, the text, and the earlier thread lines. Every
+comment its number, its comment id, the role and name, the text, and the earlier thread lines. A
+comment or a reply of another person has the name of that person. Every
 whitespace run in a person's text becomes one space, so the text cannot make a "Comment N" line or an
 id line. The message asks the agent to answer with the `reply_page_comments` tool by comment id. A
 send never closes the full view, changes the panel or moves the focus out of the page. The list's
@@ -489,7 +490,7 @@ comment that the person opens. A resolved comment has no number in the list or i
 overlay views, so a thread card does not close the panel. A second press on the chevron button closes
 the panel.
 
-While a local comment session holds the tab, an agent browser call on that tab waits. The host then
+While a comment session holds the tab, an agent browser call on that tab waits. The host then
 pauses the session when no compose or thread card is open, or as soon as one closes and at most after
 60 seconds: it removes the markers and the outline, releases the control, keeps the session data and
 emits `annotatePaused` with `paused: true`. The call of the agent then runs. The wait is at most 60 seconds, also while the card
@@ -504,7 +505,7 @@ does not resume when the person turned the mode off or took another path. A remo
 The routes are `POST /v1/browser/comments/start`, `stop`, `state`, `list`, `list-all`, `create`,
 `update`, `remove`, `resolve`, `reply`, `reply-update`, `reply-remove`, `mark-sent`, `capture`,
 `pin-remove`, `scroll`, `hover` and `seen`, as `docs/architecture/servers.md` lists. The IPC
-endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin`, `stopAnnotate`,
+endpoints `startAnnotate`, `listAnnotateState`, `removeAnnotatePin`, `stopAnnotate`,
 `captureAnnotate`, `scrollToAnnotateComment`, `hoverAnnotateComment` and the events
 `annotateChanged`, `annotateHover`, `annotateEnded`, `annotatePaused` and `annotateListClosed` mirror
 them. The local IPC group `pageComments` also has `markSent` and the remote branch of each call. The

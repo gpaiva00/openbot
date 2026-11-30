@@ -166,6 +166,7 @@ export const messages = defineMessages("browser", {
   "browser.comment.submit": "Send",
   "browser.comment.you": "You",
   "browser.comment.agent": "Agent",
+  "browser.comment.otherPerson": "another person",
   "browser.comment.reopen": "Reopen",
   "browser.comment.resolve": "Resolve",
   "browser.comment.edit": "Edit",
@@ -176,9 +177,9 @@ export const messages = defineMessages("browser", {
   "browser.comment.send.failed": "Could not send the comments. They stay drafts.",
   "browser.comment.send.drafts": { one: "Send {count} draft", other: "Send {count} drafts" },
   "browser.comment.send.message": {
-    one: "I wrote {count} comment on {page}. Read page-comments.txt and page-comments.png, make the changes that I ask for, and answer the comment with the reply_page_comments tool by its comment id.",
+    one: "I wrote {count} comment on {page}. Read page-comments.txt and page-comments.png, make the changes that I ask for in the comment and in my replies to it, and answer the comment with the reply_page_comments tool by its comment id.",
     other:
-      "I wrote {count} comments on {page}. Read page-comments.txt and page-comments.png, make the changes that I ask for, and answer each comment with the reply_page_comments tool by its comment id.",
+      "I wrote {count} comments on {page}. Read page-comments.txt and page-comments.png, make the changes that I ask for in the comments and in my replies to them, and answer each comment with the reply_page_comments tool by its comment id.",
   },
   "browser.comment.line": "Comment {number} · id: {id} · {text}",
   "browser.comment.line.role": "Comment {number} · id: {id} · {role} · {text}",
