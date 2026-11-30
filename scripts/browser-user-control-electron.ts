@@ -1694,6 +1694,22 @@ async function main(): Promise<void> {
       );
       recordCases("annotate-local-marker-press-reports-comment");
 
+      const tipPress = new Promise<string | null>((resolve) => {
+        const stop = host.onAnnotateChanged((tabId, _pins, pinId) => {
+          if (tabId !== tab.id || pinId === null) return;
+          stop();
+          resolve(pinId);
+        });
+      });
+      await press(54, 21);
+      const focusedComment = await Promise.race([
+        tipPress,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
+      ]);
+      assert.equal(focusedComment, "comment-1", "A press at the saved marker tip did not report the comment.");
+      assert.equal(stateNow().pins.length, 0, "A press at the saved marker tip added an unsaved pin.");
+      recordCases("annotate-saved-marker-tip-press-opens-comment");
+
       savedMarkers.set(pagePath, [{ id: "comment-1", x: 50, y: 25, label: "1" }]);
       host.refreshAnnotateMarkers("fixture-agent", pagePath);
       assert.equal((await waitMarkers(1))?.labels, "1", "A resolved comment kept its marker.");
@@ -1840,7 +1856,7 @@ async function main(): Promise<void> {
       for (let attempt = 0; attempt < 200 && host.annotatePins(tab.id, member).length === 0; attempt += 1) await turn();
       assert.equal(host.annotatePins(tab.id, member).length, 1, "The remote session did not add a pin.");
       assert.equal(changes.length, 0, "A remote holder emitted a change event.");
-      const remoteState = host.pageCommentState(tab.id, member);
+      const remoteState = await runCauseEffect(host.pageCommentState(tab.id, member));
       assert.equal(remoteState.active, true, "The remote session was not active.");
       assert.equal(remoteState.paused, false, "The remote session started paused.");
       assert.deepEqual(remoteState.pin, host.annotatePins(tab.id, member)[0], "The state lost the remote pin.");

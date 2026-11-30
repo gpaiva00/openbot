@@ -84,6 +84,12 @@ export interface BrowserCommentThreadCardProps extends BrowserCommentPerson {
   onResolve: (resolved: boolean) => void;
   onClose: () => void;
   onDeleteOpen?: (open: boolean) => void;
+  canEditComment?: boolean | undefined;
+  canRemoveThread?: boolean | undefined;
+  canResolve?: boolean | undefined;
+  canReply?: boolean | undefined;
+  canEditReply?: ((reply: PageCommentReply) => boolean) | undefined;
+  canRemoveReply?: ((reply: PageCommentReply) => boolean) | undefined;
 }
 
 export interface BrowserCommentPreviewCardProps extends BrowserCommentPerson {
@@ -109,6 +115,9 @@ export interface BrowserCommentListCardProps extends BrowserCommentPerson {
   onRemove: (comment: BrowserCommentListRow) => void;
   onSendDrafts: () => void;
   onClose: () => void;
+  canManage?: ((row: BrowserCommentListRow) => boolean) | undefined;
+  canResolve?: boolean | undefined;
+  canSendDrafts?: boolean | undefined;
 }
 
 export function commentAccentStyle(accent: string | null): Record<string, string> {
@@ -384,6 +393,9 @@ function ReplyRow(props: {
   const [focused, setFocused] = createSignal(false);
   let input: HTMLTextAreaElement | undefined;
   const grown = () => focused() || props.reply.trim().length > 0;
+  onSettled(() => {
+    requestAnimationFrame(() => input?.focus());
+  });
   return (
     <div class="browser-comment-reply-box" data-grown={grown() ? "" : undefined}>
       <Textarea
@@ -476,7 +488,14 @@ function ThreadEntryHead(props: {
   );
 }
 
-function PersonMenu(props: { accent: string | null; thread: boolean; onEdit: () => void; onDelete: () => void }) {
+function PersonMenu(props: {
+  accent: string | null;
+  thread: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const { t } = useText();
   return (
     <DropdownMenu.Root placement="bottom-end" gutter={4}>
@@ -489,14 +508,18 @@ function PersonMenu(props: { accent: string | null; thread: boolean; onEdit: () 
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content style={commentAccentStyle(props.accent)}>
-          <DropdownMenu.Item onSelect={props.onEdit}>
-            <Pencil aria-hidden="true" />
-            {t("browser.comment.edit")}
-          </DropdownMenu.Item>
-          <DropdownMenu.Item class="ui-action-menu-danger" onSelect={props.onDelete}>
-            <Trash2 aria-hidden="true" />
-            {props.thread ? t("browser.comment.deleteThreadMenu") : t("browser.comment.delete")}
-          </DropdownMenu.Item>
+          <Show when={props.canEdit}>
+            <DropdownMenu.Item onSelect={props.onEdit}>
+              <Pencil aria-hidden="true" />
+              {t("browser.comment.edit")}
+            </DropdownMenu.Item>
+          </Show>
+          <Show when={props.canDelete}>
+            <DropdownMenu.Item class="ui-action-menu-danger" onSelect={props.onDelete}>
+              <Trash2 aria-hidden="true" />
+              {props.thread ? t("browser.comment.deleteThreadMenu") : t("browser.comment.delete")}
+            </DropdownMenu.Item>
+          </Show>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -554,9 +577,15 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
   const [deleting, setDeleting] = createSignal<PageCommentReply | "thread" | null>(null);
   const resolved = () => props.comment.state === "resolved";
   const voiceBusy = () => props.voice !== undefined && props.voice.phase !== "idle";
-  const personName = () => props.author?.name ?? t("browser.comment.you");
+  const personName = () => props.author?.name ?? props.comment.authorName ?? t("browser.comment.you");
   const personAvatar = () => props.author?.avatar ?? null;
   const agentName = () => props.agentName ?? t("browser.comment.agent");
+  const canEditComment = () => props.canEditComment !== false;
+  const canRemoveThread = () => props.canRemoveThread !== false;
+  const canResolve = () => props.canResolve !== false;
+  const canReply = () => props.canReply !== false;
+  const canEditReply = (reply: PageCommentReply) => props.canEditReply?.(reply) ?? reply.author === "user";
+  const canRemoveReply = (reply: PageCommentReply) => props.canRemoveReply?.(reply) ?? reply.author === "user";
   createEffect(
     () => props.comment.id,
     () => {
@@ -586,28 +615,34 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
         agent={false}
         avatar={personAvatar()}
       >
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
-          title={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
-          aria-pressed={resolved() ? "true" : "false"}
-          disabled={props.disabled}
-          onClick={() => props.onResolve(!resolved())}
-        >
-          <Show when={resolved()} fallback={<Check aria-hidden="true" />}>
-            <Undo2 aria-hidden="true" />
-          </Show>
-        </Button>
-        <PersonMenu
-          accent={props.accent}
-          thread
-          onEdit={() => {
-            setEditText(props.comment.text);
-            setEditingComment(true);
-          }}
-          onDelete={() => setDeleting("thread")}
-        />
+        <Show when={canResolve()}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
+            title={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
+            aria-pressed={resolved() ? "true" : "false"}
+            disabled={props.disabled}
+            onClick={() => props.onResolve(!resolved())}
+          >
+            <Show when={resolved()} fallback={<Check aria-hidden="true" />}>
+              <Undo2 aria-hidden="true" />
+            </Show>
+          </Button>
+        </Show>
+        <Show when={canEditComment() || canRemoveThread()}>
+          <PersonMenu
+            accent={props.accent}
+            thread
+            canEdit={canEditComment()}
+            canDelete={canRemoveThread()}
+            onEdit={() => {
+              setEditText(props.comment.text);
+              setEditingComment(true);
+            }}
+            onDelete={() => setDeleting("thread")}
+          />
+        </Show>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -650,16 +685,30 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
                 return (
                   <li class="browser-comment-reply">
                     <ThreadEntryHead
-                      name={own() ? personName() : agentName()}
+                      name={
+                        own()
+                          ? reply.own === true
+                            ? personName()
+                            : reply.authorName?.trim() || personName()
+                          : agentName()
+                      }
                       createdAt={reply.createdAt}
                       editedAt={reply.editedAt}
                       agent={!own()}
-                      avatar={own() ? personAvatar() : props.agentAvatar}
+                      avatar={
+                        own()
+                          ? reply.own !== true && reply.authorName?.trim() && reply.authorName.trim() !== personName()
+                            ? null
+                            : personAvatar()
+                          : props.agentAvatar
+                      }
                     >
-                      <Show when={own()}>
+                      <Show when={canEditReply(reply) || canRemoveReply(reply)}>
                         <PersonMenu
                           accent={props.accent}
                           thread={false}
+                          canEdit={canEditReply(reply)}
+                          canDelete={canRemoveReply(reply)}
                           onEdit={() => {
                             setEditReplyText(reply.text);
                             setEditingReplyId(reply.id);
@@ -691,17 +740,19 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
           </ol>
         </Show>
       </div>
-      <ReplyRow
-        reply={props.reply}
-        sendToAgent={props.sendToAgent}
-        agentName={props.agentName ?? ""}
-        disabled={props.disabled}
-        voice={props.voice}
-        voiceBusy={voiceBusy}
-        onText={props.onReplyText}
-        onSendToAgent={props.onSendToAgent}
-        onReply={props.onReply}
-      />
+      <Show when={canReply()}>
+        <ReplyRow
+          reply={props.reply}
+          sendToAgent={props.sendToAgent}
+          agentName={props.agentName ?? ""}
+          disabled={props.disabled}
+          voice={props.voice}
+          voiceBusy={voiceBusy}
+          onText={props.onReplyText}
+          onSendToAgent={props.onSendToAgent}
+          onReply={props.onReply}
+        />
+      </Show>
       <Show when={props.voiceError}>
         {(message) => (
           <p class="browser-comment-voice-error" role="alert">
@@ -769,6 +820,8 @@ function CommentRow(props: {
   accent: string | null;
   selected: boolean;
   disabled?: boolean | undefined;
+  canManage: boolean;
+  canResolve: boolean;
   onSelect: (commentId: string) => void;
   onResolve: (comment: BrowserCommentListRow, resolved: boolean) => void;
   onEdit: (comment: BrowserCommentListRow) => void;
@@ -776,6 +829,7 @@ function CommentRow(props: {
 }) {
   const { t, format } = useText();
   const resolved = () => props.row.state === "resolved";
+  const rowName = () => (props.row.own === true ? props.personName : props.row.authorName?.trim() || props.personName);
   return (
     <li class="browser-comment-row-item" data-selected={props.selected ? "" : undefined}>
       <div class="browser-comment-row-main-wrap">
@@ -788,8 +842,8 @@ function CommentRow(props: {
         >
           <span class="browser-comment-row-content">
             <span class="browser-comment-row-head">
-              <CommentAvatar avatar={props.personAvatar} name={props.personName} />
-              <span class="browser-comment-author">{props.personName}</span>
+              <CommentAvatar avatar={props.row.own === false ? null : props.personAvatar} name={rowName()} />
+              <span class="browser-comment-author">{rowName()}</span>
               <span class="browser-comment-time">{relativeTime(props.row.createdAt, t, format)}</span>
               <Show when={(props.row.state === "sent" || props.row.answered) && props.agentName}>
                 <CommentAvatar avatar={props.agentAvatar} name={props.agentName ?? ""} agent />
@@ -809,27 +863,33 @@ function CommentRow(props: {
             </Show>
           </span>
         </Button>
-        <div class="browser-comment-row-actions">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
-            title={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
-            aria-pressed={resolved() ? "true" : "false"}
-            disabled={props.disabled}
-            onClick={() => props.onResolve(props.row, !resolved())}
-          >
-            <Show when={resolved()} fallback={<Check aria-hidden="true" />}>
-              <Undo2 aria-hidden="true" />
+        <Show when={props.canManage}>
+          <div class="browser-comment-row-actions">
+            <Show when={props.canResolve}>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
+                title={resolved() ? t("browser.comment.reopen") : t("browser.comment.resolve")}
+                aria-pressed={resolved() ? "true" : "false"}
+                disabled={props.disabled}
+                onClick={() => props.onResolve(props.row, !resolved())}
+              >
+                <Show when={resolved()} fallback={<Check aria-hidden="true" />}>
+                  <Undo2 aria-hidden="true" />
+                </Show>
+              </Button>
             </Show>
-          </Button>
-          <PersonMenu
-            accent={props.accent}
-            thread
-            onEdit={() => props.onEdit(props.row)}
-            onDelete={() => props.onRemove(props.row)}
-          />
-        </div>
+            <PersonMenu
+              accent={props.accent}
+              thread
+              canEdit
+              canDelete
+              onEdit={() => props.onEdit(props.row)}
+              onDelete={() => props.onRemove(props.row)}
+            />
+          </div>
+        </Show>
       </div>
     </li>
   );
@@ -942,6 +1002,8 @@ export function BrowserCommentListCard(props: BrowserCommentListCardProps) {
                         accent={props.accent}
                         selected={props.selectedId === row.id}
                         disabled={props.disabled}
+                        canManage={props.canManage?.(row) ?? true}
+                        canResolve={props.canResolve !== false}
                         onSelect={props.onSelect}
                         onResolve={props.onResolve}
                         onEdit={props.onEdit}
@@ -958,7 +1020,7 @@ export function BrowserCommentListCard(props: BrowserCommentListCardProps) {
           <p class="browser-comment-list-cut">{t("browser.comment.showingNewest", { count: 200 })}</p>
         </Show>
       </Show>
-      <Show when={drafts() > 0}>
+      <Show when={drafts() > 0 && props.canSendDrafts !== false}>
         <Button
           variant="ghost"
           class="browser-comment-send-drafts"

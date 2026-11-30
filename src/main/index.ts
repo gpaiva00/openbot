@@ -1725,6 +1725,12 @@ if (!hasSingleInstanceLock) {
       forwardOwnerTransferReloads(remoteServers, built.centralAuth, forwardOwnerTransfersChanged);
       remoteServers.on("agent", (serverId, event, bufferedLive) => {
         forwardAgentEvent(serverId, event, bufferedLive);
+        if (event.type === "page-comments-changed")
+          for (const window of BrowserWindow.getAllWindows())
+            sendToRenderer(window, IPC_ENDPOINTS.pageComments.changed, {
+              agentId: event.agentId,
+              page: event.page,
+            });
       });
       remoteServers.on("receivedRuntimeSnapshot", withdrawSettledNotifications);
       remoteServers.on("presence", forwardTeamPresence);

@@ -11,21 +11,23 @@ export function BrowserCommentButton(props: { comments: BrowserCommentsProps }) 
       : t("browser.comment.toggle");
   return (
     <div class="browser-comment-control" style={{ "--browser-comment-accent": props.comments.accent ?? "#2563eb" }}>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={label()}
-        title={label()}
-        aria-pressed={props.comments.active ? "true" : "false"}
-        data-active={props.comments.active ? "" : undefined}
-        data-paused={props.comments.paused ? "" : undefined}
-        onClick={() => props.comments.onToggle()}
-      >
-        <MessageCircle aria-hidden="true" />
-        <Show when={props.comments.unresolvedCount > 0}>
-          <span class="browser-comment-dot" aria-hidden="true" />
-        </Show>
-      </Button>
+      <Show when={props.comments.canWrite !== false}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label()}
+          title={label()}
+          aria-pressed={props.comments.active ? "true" : "false"}
+          data-active={props.comments.active ? "" : undefined}
+          data-paused={props.comments.paused ? "" : undefined}
+          onClick={() => props.comments.onToggle()}
+        >
+          <MessageCircle aria-hidden="true" />
+          <Show when={props.comments.unresolvedCount > 0}>
+            <span class="browser-comment-dot" aria-hidden="true" />
+          </Show>
+        </Button>
+      </Show>
       <Button
         variant="ghost"
         size="icon-sm"

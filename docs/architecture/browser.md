@@ -309,14 +309,21 @@ menu item is not in a channel and not on mobile: a task of many steps on a web p
 phone. `bun scripts/browser-user-control-e2e.ts` covers the recording, and
 `bun run test:team-api-routes` covers the routes.
 
-"Comment on page" (composer `+` menu, the page menu and the comment button of the address row,
+"Comment on page" (composer `+` menu and the comment button of the address row,
 `page-comments-v1`) puts numbered comments with notes on a page that a person shows the agent. It
 needs an agent and also `browser-user-control-v1`, and it is not in a channel and not on mobile. On a joined server the same mode uses `page-comments-v1`: a draft stays private to its author until it is sent, and the sent comments, replies and author names are shared with each member who can see the agent and the tab, like the agent's chat. The author name is the member's name, else the username, else null; an e-mail address is never saved. A member sees the comments of an agent only when the member has access to the agent and to the tab. The main renderer never gets the pins, the hover or the text of a remote member.
-For a local tab, the address row has a comment toggle with `aria-pressed` and a small chevron button
-before the page menu. An accent dot marks a page with unresolved comments. The toggle turns the mode
-on and off. The chevron button opens the comments panel in its own overlay view at the top right of
-the page. The card is a second overlay view, so the panel stays visible while a thread card is open
-at its marker. Both views keep the sender check, the navigation guard, crash handling and teardown,
+The address row has a comment toggle with `aria-pressed` and a small chevron button before the page
+menu. An accent dot marks a page with unresolved comments. The toggle turns the mode
+on and off. The chevron button opens the comments panel at the top right of the page. For a local tab the panel
+and the card are separate overlay views. On a joined server, and in the web client, the panel and the
+cards are DOM elements over the live view. They use the same cards and layout as the local overlay.
+The points of the `state` answer are document pixels; the client subtracts `scrollX` and `scrollY`
+and applies the stream scale and letterbox. The `state` answer gives `scrollX`, `scrollY`,
+`viewportWidth` and `viewportHeight`, and the client reads it every 500 ms while the mode is on. On
+the desktop app with a joined server, the main process passes the same fields through
+`listAnnotateState`. The client draws no marker of its own: the markers in the streamed page are the
+marks, and the client keeps only an invisible hit test with a 5 px tolerance.
+The local overlay views keep the sender check, the navigation guard, crash handling and teardown,
 and the main process gives each action to the view that can send it. The panel is 340 px wide, as
 high as its content up to the page height less the margins, with its own scroll. The card avoids the
 panel: when it would overlap, it opens on the other side of the marker or moves left of the panel.
@@ -334,10 +341,9 @@ opens the thread; the panel stays open. The main renderer reads the rows with
 "Showing the newest 200" when it cuts the list. "Send {n} drafts" stays at the bottom of the panel
 as a quiet full-width row for the drafts that the panel shows.
 
-The composer `+` item and the page menu item turn the mode on too. The page menu item stays only for
-a joined server. A tab with no http(s) page opens the full view with the mode waiting, and the mode
-starts when the tab first shows an http(s) page. There is no bar above a local page and the page
-keeps its full height.
+The composer `+` item turns the mode on too. A tab with no http(s) page opens the full view with the
+mode waiting, and the mode starts when the tab first shows an http(s) page. There is no bar above the
+page, and the page keeps its full height. There is also no page menu item for the comments.
 
 `BrowserHost.startAnnotate` gives the agent's tab to the person. It refuses a secret tab, a private
 tab, a tab without an owner agent, a filled card, a page that is not http(s), and a tab that records
@@ -365,6 +371,12 @@ only `#rrggbb` and uses blue for an invalid or missing colour. A remote holder u
 time. The markers and the outline show only while the mode is on. The pins end with the control of the tab and with a
 new path or a new document. Only the holder that started the comments can read the pins, remove the
 unsaved pin, scroll to a comment and end the mode.
+
+On a joined server the client reads the `state` answer again as soon as a press reaches the live
+view, so the compose card opens at once. A press on a marker opens its thread at once and sends no
+press to the page. A pointer that moves over the live view sends `hover` at most once each 100 ms,
+and a pointer that leaves sends no point. The card takes the keyboard, so its keys never go to the
+live view. Escape closes the thread, the panel or the compose card as it does for a local tab.
 
 The press also reads a `context` of at most 80 characters: the `aria-label` or the `aria-labelledby`
 text of the nearest landmark, section, dialog, form or figure, else the nearest heading before the

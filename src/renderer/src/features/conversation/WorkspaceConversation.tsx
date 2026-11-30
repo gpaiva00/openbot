@@ -72,7 +72,9 @@ import { messagePromptRequestKey, promptRequestKey } from "./conversation-keys";
 import type { ConversationThreads } from "./conversation-types";
 import { useDesktopMediaApproval } from "./desktop-media-approval";
 import {
+  createAgentLevels,
   createAgentMessageDeleteAccess,
+  desktopAgentLevels,
   desktopAgentMessageDeleteAccess,
   readerCanDeleteMessage,
 } from "./message-delete-access";
@@ -248,6 +250,10 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     return () => turnsPort().agent.clearContext(agent.id, server.id);
   });
 
+  const agentLevels = createAgentLevels({
+    ...desktopAgentLevels,
+    levelsServerId: () => (activeServer()?.kind === "remote" ? (activeServer()?.id ?? null) : null),
+  });
   const deletesAnyAgentMessage = createAgentMessageDeleteAccess(desktopAgentMessageDeleteAccess(activeServer));
 
   const deleteActiveAgentHistory = createMemo(() => {
@@ -572,6 +578,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         server={activeServer()}
         responseStyle={responseStyle()}
         presence={teamPresence()}
+        agentAccessLevel={activeAgent() ? agentLevels(activeAgent()?.id ?? "") : undefined}
         currentUserEmail={props.account().email}
         currentUserChatColor={props.account().chatColor}
         isOwnSender={isOwnSender}

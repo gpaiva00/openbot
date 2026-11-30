@@ -72,6 +72,8 @@ export interface BrowserCommentListRow {
   id: string;
   number: number;
   page: string;
+  authorName?: string | null | undefined;
+  own?: boolean | undefined;
   text: string;
   state: PageCommentState;
   replies: number;

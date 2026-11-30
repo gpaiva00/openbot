@@ -1,18 +1,8 @@
-import type { BrowserAnnotatePin, BrowserAnnotateResult, PageComment } from "@openbot/contracts/ipc";
+import type { PageComment } from "@openbot/contracts/ipc";
 import type { AppTranslate } from "@openbot/i18n";
 
 const ANNOTATE_PICTURE_FILE_NAME = "page-comments.png";
 const ANNOTATE_TEXT_FILE_NAME = "page-comments.txt";
-
-export function browserAnnotateFiles(
-  t: AppTranslate,
-  result: BrowserAnnotateResult,
-  notes: Record<string, string>,
-): File[] {
-  const text = new File([browserAnnotateText(t, result, notes)], ANNOTATE_TEXT_FILE_NAME, { type: "text/plain" });
-  const picture = annotatePictureFile(result.image);
-  return picture ? [picture, text] : [text];
-}
 
 export function pageCommentNumber(comments: readonly PageComment[], commentId: string): number {
   const ordered = [...comments].sort(
@@ -72,31 +62,6 @@ function commentLine(t: AppTranslate, number: number, id: string, role: string, 
   if (role !== "") return t("browser.comment.line.role", { number, id, role, text });
   if (name !== "") return t("browser.comment.line.name", { number, id, name, text });
   return t("browser.comment.line", { number, id, text });
-}
-
-export function browserAnnotateText(
-  t: AppTranslate,
-  result: BrowserAnnotateResult,
-  notes: Record<string, string>,
-): string {
-  const lines: string[] = [];
-  const page = annotatePageText(result.page);
-  if (page !== null) lines.push(page);
-  result.pins.forEach((pin, index) => {
-    const line = annotatePinLine(t, pin, index + 1);
-    const note = annotateLineText(notes[pin.id] ?? "");
-    lines.push(note === "" ? line : t("browser.annotate.line.note", { line, note }));
-  });
-  return lines.join("\n");
-}
-
-function annotatePinLine(t: AppTranslate, pin: BrowserAnnotatePin, number: number): string {
-  const role = annotateLineText(pin.role ?? "");
-  const name = annotateLineText(pin.name ?? "");
-  if (role !== "" && name !== "") return t("browser.annotate.line.target", { number, role, name });
-  if (role !== "") return t("browser.annotate.line.role", { number, role });
-  if (name !== "") return t("browser.annotate.line.name", { number, name });
-  return t("browser.annotate.line.pin", { number });
 }
 
 function annotateLineText(text: string): string {

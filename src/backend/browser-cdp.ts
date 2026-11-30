@@ -2938,6 +2938,37 @@ export class BrowserCdpEngine {
     );
   });
 
+  readonly annotateViewport = Effect.fn("BrowserCdp.annotateViewport")(function* (
+    this: BrowserCdpEngine,
+  ): Effect.fn.Return<{ scrollX: number; scrollY: number; width: number; height: number }, BrowserOperationError> {
+    return yield* this.#leaseEffect((send) =>
+      Effect.gen({ self: this }, function* () {
+        const contextId = yield* automationContextId(send);
+        const read = yield* send("Runtime.evaluate", {
+          expression:
+            "({ scrollX: window.scrollX, scrollY: window.scrollY, width: window.innerWidth, height: window.innerHeight })",
+          contextId,
+          returnByValue: true,
+        });
+        const value = recordValue(read.result)?.value;
+        if (
+          !isDynamicRecord(value) ||
+          !isNumber(value.scrollX) ||
+          !isNumber(value.scrollY) ||
+          !isNumber(value.width) ||
+          !isNumber(value.height)
+        )
+          return { scrollX: 0, scrollY: 0, width: 0, height: 0 };
+        return {
+          scrollX: value.scrollX,
+          scrollY: value.scrollY,
+          width: Math.max(0, value.width),
+          height: Math.max(0, value.height),
+        };
+      }),
+    );
+  });
+
   readonly #focusedWorld = Effect.fn("BrowserCdp.focusedWorld")(function* (this: BrowserCdpEngine, send: SendCommand) {
     let sessionId: string | undefined;
     let contextId = yield* automationContextId(send);

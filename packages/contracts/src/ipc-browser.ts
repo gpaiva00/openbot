@@ -105,6 +105,10 @@ export interface BrowserAnnotateState {
   active?: boolean;
   paused?: boolean;
   page?: string | null;
+  scrollX?: number;
+  scrollY?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }
 
 export interface BrowserAnnotateChange {

@@ -27,6 +27,7 @@ export interface PageCommentReply {
   author: PageCommentReplyAuthor;
   authorMemberId: string | null;
   authorName: string | null;
+  own?: boolean | undefined;
   text: string;
   createdAt: string;
   editedAt: string | null;
@@ -46,6 +47,7 @@ export interface PageComment {
   messageId: string | null;
   authorMemberId: string | null;
   authorName: string | null;
+  own?: boolean | undefined;
   createdAt: string;
   updatedAt: string;
   editedAt: string | null;
@@ -220,7 +222,7 @@ export function isPageCommentMarkSentInput(value: unknown): value is PageComment
 export function isPageCommentReply(value: unknown): value is PageCommentReply {
   return (
     isDynamicRecord(value) &&
-    hasOnlyKeys(value, [
+    (hasOnlyKeys(value, [
       "id",
       "commentId",
       "author",
@@ -229,12 +231,24 @@ export function isPageCommentReply(value: unknown): value is PageCommentReply {
       "text",
       "createdAt",
       "editedAt",
-    ]) &&
+    ]) ||
+      hasOnlyKeys(value, [
+        "id",
+        "commentId",
+        "author",
+        "authorMemberId",
+        "authorName",
+        "own",
+        "text",
+        "createdAt",
+        "editedAt",
+      ])) &&
     isIdentifier(value.id) &&
     isIdentifier(value.commentId) &&
     isPageCommentReplyAuthor(value.author) &&
     (value.authorMemberId === null || isIdentifier(value.authorMemberId)) &&
     isNullableBoundedString(value.authorName, PAGE_COMMENT_LIMITS.authorName) &&
+    (value.own === undefined || isBoolean(value.own)) &&
     isPageCommentReplyText(value.text) &&
     isBoundedString(value.createdAt, PAGE_COMMENT_LIMITS.time) &&
     isNullableBoundedString(value.editedAt, PAGE_COMMENT_LIMITS.time)
@@ -244,7 +258,7 @@ export function isPageCommentReply(value: unknown): value is PageCommentReply {
 export function isPageComment(value: unknown): value is PageComment {
   return (
     isDynamicRecord(value) &&
-    hasOnlyKeys(value, [
+    (hasOnlyKeys(value, [
       "id",
       "agentId",
       "page",
@@ -262,7 +276,27 @@ export function isPageComment(value: unknown): value is PageComment {
       "updatedAt",
       "editedAt",
       "replies",
-    ]) &&
+    ]) ||
+      hasOnlyKeys(value, [
+        "id",
+        "agentId",
+        "page",
+        "x",
+        "y",
+        "role",
+        "name",
+        "anchor",
+        "text",
+        "state",
+        "messageId",
+        "authorMemberId",
+        "authorName",
+        "own",
+        "createdAt",
+        "updatedAt",
+        "editedAt",
+        "replies",
+      ])) &&
     isIdentifier(value.id) &&
     isIdentifier(value.agentId) &&
     isPageAddress(value.page) &&
@@ -278,6 +312,7 @@ export function isPageComment(value: unknown): value is PageComment {
     (value.messageId === null || isIdentifier(value.messageId)) &&
     (value.authorMemberId === null || isIdentifier(value.authorMemberId)) &&
     isNullableBoundedString(value.authorName, PAGE_COMMENT_LIMITS.authorName) &&
+    (value.own === undefined || isBoolean(value.own)) &&
     isBoundedString(value.createdAt, PAGE_COMMENT_LIMITS.time) &&
     isBoundedString(value.updatedAt, PAGE_COMMENT_LIMITS.time) &&
     isNullableBoundedString(value.editedAt, PAGE_COMMENT_LIMITS.time) &&

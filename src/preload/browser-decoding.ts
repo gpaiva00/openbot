@@ -295,7 +295,35 @@ export function decodeBrowserAnnotateResult(value: unknown): BrowserAnnotateResu
 
 export function decodeBrowserAnnotateState(value: unknown): BrowserAnnotateState {
   const state = decodeRecord(value, "browser annotate state");
-  return { pins: annotatePins(state.pins, 20), comments: annotateComments(state.comments) };
+  return {
+    pins: annotatePins(state.pins, 20),
+    comments: annotateComments(state.comments),
+    ...(state.active === undefined ? {} : { active: requiredBoolean(state, "active") }),
+    ...(state.paused === undefined ? {} : { paused: requiredBoolean(state, "paused") }),
+    ...(state.page === undefined ? {} : { page: nullableString(state, "page") }),
+    ...annotateViewport(state),
+  };
+}
+
+function annotateViewport(
+  value: DynamicRecord,
+): Pick<BrowserAnnotateState, "scrollX" | "scrollY" | "viewportWidth" | "viewportHeight"> {
+  const read = (key: string): number | undefined => {
+    if (value[key] === undefined) return undefined;
+    const number = requiredNumber(value, key);
+    if (!Number.isFinite(number) || number < 0) throw new Error("Invalid browser annotate viewport.");
+    return number;
+  };
+  const scrollX = read("scrollX");
+  const scrollY = read("scrollY");
+  const viewportWidth = read("viewportWidth");
+  const viewportHeight = read("viewportHeight");
+  return {
+    ...(scrollX === undefined ? {} : { scrollX }),
+    ...(scrollY === undefined ? {} : { scrollY }),
+    ...(viewportWidth === undefined ? {} : { viewportWidth }),
+    ...(viewportHeight === undefined ? {} : { viewportHeight }),
+  };
 }
 
 export function decodeBrowserAnnotateChange(value: unknown): BrowserAnnotateChange {

@@ -19,7 +19,12 @@ export function mockWebRuntimeFor(mock: MockOpenBotControls, events: WebRuntimeE
     role: "owner" as const,
   };
   let removed = false;
+  let annotateTabId: string | null = null;
+  const pageCommentListeners = new Set<(change: { agentId: string; page: string }) => void>();
   const unsubscribe = agent.onEvent((event) => events.event(host.hostId, event));
+  const stopPageComments = mock.api.pageComments.onChanged((change) => {
+    for (const listener of pageCommentListeners) listener(change);
+  });
   return {
     browser: mock.api.browser,
     browserTabs: () => mock.api.browser.listTabs(),
@@ -33,16 +38,47 @@ export function mockWebRuntimeFor(mock: MockOpenBotControls, events: WebRuntimeE
     releaseBrowserControl: (tabId) => mock.api.browser.releaseControl(tabId),
     startBrowserTeach: (tabId) => mock.api.browser.startTeach(tabId),
     stopBrowserTeach: (input) => mock.api.browser.stopTeach(input),
-    startBrowserAnnotate: (tabId) => mock.api.browser.startAnnotate(tabId),
-    listBrowserAnnotatePins: (tabId) => mock.api.browser.listAnnotatePins(tabId),
+    startBrowserAnnotate: async (tabId) => {
+      annotateTabId = tabId;
+      await mock.api.browser.startAnnotate(tabId);
+    },
     removeBrowserAnnotatePin: (input) => mock.api.browser.removeAnnotatePin(input),
-    stopBrowserAnnotate: (input) => mock.api.browser.stopAnnotate(input),
+    stopBrowserAnnotate: async (input) => {
+      if (annotateTabId === input.tabId) annotateTabId = null;
+      return mock.api.browser.stopAnnotate(input);
+    },
     captureBrowserAnnotate: (tabId) => mock.api.browser.captureAnnotate({ tabId }),
     hoverBrowserAnnotate: async () => null,
     seenBrowserAnnotateComment: async () => undefined,
     scrollBrowserAnnotateComment: async () => undefined,
     pageComments: {
-      create: (input) => mock.api.pageComments.create(input),
+      state: async (tabId) => {
+        const annotate = await mock.api.browser.listAnnotateState(tabId);
+        const comments = await mock.api.pageComments.list({ tabId });
+        const tab = (await mock.api.browser.listTabs()).find((entry) => entry.id === tabId);
+        return {
+          active: annotateTabId === tabId,
+          paused: false,
+          pin: annotateTabId === tabId ? (annotate.pins[0] ?? null) : null,
+          comments: comments.map((comment) => ({ id: comment.id, x: comment.x, y: comment.y })),
+          page: tab?.url ?? null,
+          scrollX: 0,
+          scrollY: 0,
+          viewportWidth: 1_200,
+          viewportHeight: 800,
+        };
+      },
+      onChanged: (listener) => {
+        pageCommentListeners.add(listener);
+        return () => {
+          pageCommentListeners.delete(listener);
+        };
+      },
+      create: async (input) => {
+        const comment = await mock.api.pageComments.create(input);
+        await mock.api.browser.removeAnnotatePin({ tabId: input.tabId, pinId: input.pinId });
+        return comment;
+      },
       list: () => mock.api.pageComments.list({ tabId: "preview" }),
       listAll: (input) => mock.api.pageComments.listAll(input),
       updateText: (input) => mock.api.pageComments.updateText(input),
@@ -164,6 +200,8 @@ export function mockWebRuntimeFor(mock: MockOpenBotControls, events: WebRuntimeE
       }),
     dispose: async () => {
       unsubscribe();
+      stopPageComments();
+      pageCommentListeners.clear();
       mock.dispose();
     },
   };

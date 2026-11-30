@@ -4,7 +4,6 @@ import { useText } from "@openbot/ui/text";
 import { clamp, holdFlag } from "@openbot/ui/utils";
 import { createEffect, createMemo, createSignal, flush, onCleanup, onSettled, Show } from "solid-js";
 import { BrowserAddressRow } from "./BrowserAddressRow";
-import { BrowserAnnotateBar } from "./BrowserAnnotateBar";
 import { BrowserHttpSignInPopover } from "./BrowserHttpSignInPopover";
 import BrowserLiveView, { browserPageSite } from "./BrowserLiveView";
 import { BrowserTabStrip } from "./BrowserTabStrip";
@@ -173,7 +172,12 @@ export default function BrowserFullView(props: BrowserFullViewProps) {
       if (!platform) return;
       const onKeyDown = (event: KeyboardEvent) => {
         if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-        if (event.target instanceof Element && event.target.closest("[role=dialog], [role=alertdialog], [role=menu]"))
+        if (
+          event.target instanceof Element &&
+          event.target.closest(
+            "[role=dialog], [role=alertdialog], [role=menu], .browser-comment-remote, input, textarea, [contenteditable=true]",
+          )
+        )
           return;
         const command = browserViewCommand(event, platform);
         if (!command) return;
@@ -329,22 +333,6 @@ export default function BrowserFullView(props: BrowserFullViewProps) {
               />
             )}
           </Show>
-          <Show when={props.annotate}>
-            {(annotate) => (
-              <BrowserAnnotateBar
-                agentName={annotate().agentName}
-                active={annotate().active}
-                pending={annotate().pending}
-                pins={annotate().pins}
-                notes={annotate().notes}
-                onStart={() => annotate().onStart()}
-                onNote={(pinId, note) => annotate().onNote(pinId, note)}
-                onRemove={(pinId) => annotate().onRemove(pinId)}
-                onSend={() => annotate().onSend()}
-                onClose={() => annotate().onClose()}
-              />
-            )}
-          </Show>
           <div
             class="browser-surface browser-full-surface"
             data-live={live() ? "" : undefined}
@@ -360,10 +348,14 @@ export default function BrowserFullView(props: BrowserFullViewProps) {
                   clipboard={props.liveViewClipboard}
                   site={browserPageSite(props.tabs.find((entry) => entry.id === tabId())?.url)}
                   onFrameSize={setFrameSize}
+                  onPress={props.onLiveViewPress}
+                  onPointerMove={props.onLiveViewPointerMove}
+                  onPointerLeave={props.onLiveViewPointerLeave}
                 />
               )}
             </Show>
-            <Show when={props.open && props.tabs.length > 0 && !props.teach && !props.annotate}>{props.dock}</Show>
+            {props.commentsOverlay}
+            <Show when={props.open && props.tabs.length > 0 && !props.teach}>{props.dock}</Show>
             <Show when={props.tabs.length === 0}>
               <div class="browser-empty-state">
                 <strong>{t("browser.empty.title")}</strong>

@@ -134,7 +134,6 @@ export interface BrowserIpcDependencies {
     | "startTeach"
     | "stopTeach"
     | "startAnnotate"
-    | "annotatePins"
     | "annotateState"
     | "removeAnnotatePin"
     | "stopAnnotate"
@@ -488,17 +487,6 @@ export function browserIpcHandlers({
           remote: (serverId) => annotateRequest(serverId, PAGE_COMMENTS_ROUTES.start, acceptEmpty, { tabId }),
         }),
       ),
-      listAnnotatePins: payloadHandler(stringPayload("tabId"), (tabId) =>
-        routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
-          local: () => browser.annotatePins(tabId, { kind: "local" }),
-          remote: async (serverId) => {
-            const state = await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.state, decodePageCommentsState, {
-              tabId,
-            });
-            return state.pin ? [state.pin] : [];
-          },
-        }),
-      ),
       listAnnotateState: payloadHandler(stringPayload("tabId"), (tabId) =>
         routeToServer<BrowserAnnotateState>(remoteServers.activeServerId, {
           local: () => browser.annotateState(tabId, { kind: "local" }),
@@ -512,6 +500,10 @@ export function browserIpcHandlers({
               active: state.active,
               paused: state.paused,
               page: state.page,
+              scrollX: state.scrollX,
+              scrollY: state.scrollY,
+              viewportWidth: state.viewportWidth,
+              viewportHeight: state.viewportHeight,
             };
           },
         }),
@@ -520,7 +512,7 @@ export function browserIpcHandlers({
         routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
           local: () => browser.removeAnnotatePin(input.tabId, input.pinId, { kind: "local" }),
           remote: async (serverId) => {
-            await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.pinRemove, decodeVoid, {
+            await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.pinRemove, acceptEmpty, {
               tabId: input.tabId,
               pinId: input.pinId,
             });
@@ -555,14 +547,14 @@ export function browserIpcHandlers({
         routeToServer<void>(remoteServers.activeServerId, {
           local: () => browser.clearAnnotateReplyDots(input.tabId, input.commentIds),
           remote: (serverId) =>
-            annotateRequest(serverId, PAGE_COMMENTS_ROUTES.seen, decodeVoid, { commentIds: input.commentIds }),
+            annotateRequest(serverId, PAGE_COMMENTS_ROUTES.seen, acceptEmpty, { commentIds: input.commentIds }),
         }),
       ),
       scrollToAnnotateComment: payloadHandler(parseBrowserAnnotateScroll, (input) =>
         routeToServer<void>(remoteServers.activeServerId, {
           local: () => browser.scrollToComment(input.tabId, input.commentId),
           remote: (serverId) =>
-            annotateRequest(serverId, PAGE_COMMENTS_ROUTES.scroll, decodeVoid, {
+            annotateRequest(serverId, PAGE_COMMENTS_ROUTES.scroll, acceptEmpty, {
               tabId: input.tabId,
               commentId: input.commentId,
             }),

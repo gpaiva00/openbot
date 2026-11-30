@@ -12,6 +12,7 @@ import type {
   TestRoutineInput,
   WithdrawFeedbackResult,
 } from "@openbot/contracts/ipc";
+import type { PageCommentsWireState } from "@openbot/contracts/team-protocol/page-comments-v1";
 import type { AttachmentMediaSource } from "@openbot/ui/features/conversation/AttachmentCards";
 import type { ImageCopies } from "@openbot/ui/features/conversation/ImageLightbox";
 import type { AgentSkillCalls, SkillCatalogCalls } from "../../skills-port";
@@ -71,7 +72,6 @@ export interface ConversationRuntime {
     | "startTeach"
     | "stopTeach"
     | "startAnnotate"
-    | "listAnnotatePins"
     | "listAnnotateState"
     | "onAnnotateChanged"
     | "onAnnotateEnded"
@@ -81,13 +81,14 @@ export interface ConversationRuntime {
     | "clearAnnotateReplyDots"
     | "scrollToAnnotateComment"
     | "onAnnotateHover"
+    | "hoverAnnotateComment"
     | "onAnnotatePaused"
     | "onAnnotateListClosed"
     | "takeControl"
   >;
   browserComment: Pick<OpenBotDesktopApi["browserComment"], "publishPresentation" | "publishPanel" | "onAction">;
   pageComments?:
-    | Pick<
+    | (Pick<
         OpenBotDesktopApi["pageComments"],
         | "create"
         | "list"
@@ -100,7 +101,9 @@ export interface ConversationRuntime {
         | "reply"
         | "markSent"
         | "onChanged"
-      >
+      > & {
+        state?: ((tabId: string) => Promise<PageCommentsWireState>) | undefined;
+      })
     | undefined;
   voice: Pick<
     OpenBotDesktopApi["voice"],

@@ -238,6 +238,7 @@ import {
   PAGE_COMMENTS_CAPABILITY,
   PAGE_COMMENTS_ROUTES,
   type PageCommentsWireComment,
+  type PageCommentsWireState,
 } from "@openbot/contracts/team-protocol/page-comments-v1";
 import {
   decodePendingApprovalResponse,
@@ -412,7 +413,6 @@ export interface WebWorkspaceRuntime {
   startBrowserTeach(tabId: string): Promise<void>;
   stopBrowserTeach(input: BrowserTeachStopInput): Promise<BrowserTeachStep[]>;
   startBrowserAnnotate(tabId: string): Promise<void>;
-  listBrowserAnnotatePins(tabId: string): Promise<BrowserAnnotatePin[]>;
   removeBrowserAnnotatePin(input: BrowserAnnotateRemoveInput): Promise<BrowserAnnotatePin[]>;
   stopBrowserAnnotate(input: BrowserAnnotateStopInput): Promise<BrowserAnnotateResult>;
   captureBrowserAnnotate(tabId: string): Promise<string | null>;
@@ -420,6 +420,8 @@ export interface WebWorkspaceRuntime {
   seenBrowserAnnotateComment(commentIds: string[]): Promise<void>;
   scrollBrowserAnnotateComment(tabId: string, commentId: string): Promise<void>;
   pageComments: {
+    state(tabId: string): Promise<PageCommentsWireState>;
+    onChanged(listener: (change: { agentId: string; page: string }) => void): () => void;
     create(input: { tabId: string; pinId: string; text: string }): Promise<PageComment>;
     list(tabId: string): Promise<PageComment[]>;
     listAll(input: PageCommentListAllInput): Promise<PageCommentListAllResult>;
@@ -696,6 +698,7 @@ export function createWebWorkspaceRuntime(
   let syncChannelFocus: string | null = null;
   const channelListListeners = new Set<() => void>();
   const conversationReadsListeners = new Set<() => void>();
+  const pageCommentsChangedListeners = new Set<(change: { agentId: string; page: string }) => void>();
   function stopSync(): void {
     sync?.state.dispose();
     sync = null;
@@ -747,6 +750,8 @@ export function createWebWorkspaceRuntime(
     },
     onHostStreamData: (data) => browserView.receive(data),
     onTeamEvent: async (id, event) => {
+      if (event.type === "page-comments-changed")
+        for (const listener of pageCommentsChangedListeners) listener({ agentId: event.agentId, page: event.page });
       if (sync?.hostId === id && !sync.state.hostEvent(event)) return;
       events.event(id, event);
     },
@@ -1324,6 +1329,7 @@ export function createWebWorkspaceRuntime(
     messageId: comment.messageId,
     authorMemberId: comment.authorMemberId,
     authorName: comment.authorName,
+    own: comment.own,
     createdAt: comment.createdAt,
     updatedAt: comment.updatedAt,
     editedAt: comment.editedAt,
@@ -1451,10 +1457,6 @@ export function createWebWorkspaceRuntime(
     async startBrowserAnnotate(tabId) {
       await annotateRequest(PAGE_COMMENTS_ROUTES.start, { tabId });
     },
-    async listBrowserAnnotatePins(tabId) {
-      const state = decodePageCommentsState(await annotateRequest(PAGE_COMMENTS_ROUTES.state, { tabId }));
-      return state.pin ? [state.pin] : [];
-    },
     async removeBrowserAnnotatePin(input) {
       await annotateRequest(PAGE_COMMENTS_ROUTES.pinRemove, { tabId: input.tabId, pinId: input.pinId });
       const state = decodePageCommentsState(await annotateRequest(PAGE_COMMENTS_ROUTES.state, { tabId: input.tabId }));
@@ -1479,6 +1481,15 @@ export function createWebWorkspaceRuntime(
       await annotateRequest(PAGE_COMMENTS_ROUTES.scroll, { tabId, commentId });
     },
     pageComments: {
+      async state(tabId) {
+        return decodePageCommentsState(await annotateRequest(PAGE_COMMENTS_ROUTES.state, { tabId }));
+      },
+      onChanged(listener) {
+        pageCommentsChangedListeners.add(listener);
+        return () => {
+          pageCommentsChangedListeners.delete(listener);
+        };
+      },
       async create(input) {
         return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.create, input));
       },

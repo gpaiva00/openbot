@@ -4,6 +4,7 @@ import {
   type BrowserControlState,
   browserHttpSignInPrompts,
   canAdministerServer,
+  PAGE_COMMENT_LIMITS,
   type PageComment,
   type TeamRole,
 } from "@openbot/contracts/ipc";
@@ -253,12 +254,12 @@ export async function routeBrowser(
       deleteAny:
         canAdministerServer(member.role) || agentAccessRank(context.agentLevel(agentId)) >= agentAccessRank("manage"),
     });
-    const commentFor = async (commentId: string) => {
+    const commentFor = async (commentId: string, showForeignDraft = false) => {
       const comment = await runComment(pageComments.get(commentId));
       if (
         blockedAgentIds().has(comment.agentId) ||
         hiddenAgentIds?.().has(comment.agentId) ||
-        (comment.state === "draft" && comment.authorMemberId !== member.id)
+        (!showForeignDraft && comment.state === "draft" && comment.authorMemberId !== member.id)
       )
         throw new HttpError(404, sourceText("error.backend.pageCommentMissing"));
       requireAgentLevel(context, comment.agentId, "chat");
@@ -289,7 +290,7 @@ export async function routeBrowser(
         const result = await runComment(pageComments.listAll(agentId, body.includeResolved, { memberId: member.id }));
         const bounded = boundPageComments(result.comments);
         return json(200, {
-          comments: bounded.comments.map(toWireComment),
+          comments: bounded.comments.map((comment) => toWireComment(comment, member.id)),
           truncated: result.truncated || bounded.more,
         });
       } catch (error) {
@@ -298,12 +299,12 @@ export async function routeBrowser(
     }
     if (url.pathname === PAGE_COMMENTS_ROUTES.update || url.pathname === PAGE_COMMENTS_ROUTES.remove) {
       const commentId = stringField(body, "commentId");
-      const comment = await commentFor(commentId);
+      const comment = await commentFor(commentId, url.pathname === PAGE_COMMENTS_ROUTES.update);
       const actor = actorFor(comment.agentId);
       try {
         if (url.pathname === PAGE_COMMENTS_ROUTES.update) {
           const text = stringField(body, "text");
-          return json(200, toWireComment(await runComment(pageComments.updateText(commentId, text, actor))));
+          return json(200, toWireComment(await runComment(pageComments.updateText(commentId, text, actor)), member.id));
         }
         await runComment(pageComments.remove(commentId, actor));
         return json(200, {});
@@ -314,7 +315,7 @@ export async function routeBrowser(
     if (url.pathname === PAGE_COMMENTS_ROUTES.replyUpdate || url.pathname === PAGE_COMMENTS_ROUTES.replyRemove) {
       const commentId = stringField(body, "commentId");
       const replyId = stringField(body, "replyId");
-      const comment = await commentFor(commentId);
+      const comment = await commentFor(commentId, url.pathname === PAGE_COMMENTS_ROUTES.replyUpdate);
       try {
         if (url.pathname === PAGE_COMMENTS_ROUTES.replyUpdate) {
           const text = stringField(body, "text");
@@ -322,12 +323,16 @@ export async function routeBrowser(
             200,
             toWireComment(
               await runComment(pageComments.updateReply(commentId, replyId, text, actorFor(comment.agentId))),
+              member.id,
             ),
           );
         }
         return json(
           200,
-          toWireComment(await runComment(pageComments.removeReply(commentId, replyId, actorFor(comment.agentId)))),
+          toWireComment(
+            await runComment(pageComments.removeReply(commentId, replyId, actorFor(comment.agentId))),
+            member.id,
+          ),
         );
       } catch (error) {
         return commentError(error);
@@ -348,17 +353,23 @@ export async function routeBrowser(
       await runCauseEffect(browser.stopAnnotate(tabFor("view").id, holder, false));
       return json(200, {});
     }
-    if (url.pathname === PAGE_COMMENTS_ROUTES.state)
-      return json(
-        200,
-        browser.pageCommentState?.(tabFor("view").id, holder) ?? {
-          active: false,
-          paused: false,
-          pin: null,
-          comments: [],
-          page: null,
-        },
-      );
+    if (url.pathname === PAGE_COMMENTS_ROUTES.state) {
+      const target = tabFor("view");
+      const state = browser.pageCommentState
+        ? await runCauseEffect(browser.pageCommentState(target.id, holder))
+        : {
+            active: false,
+            paused: false,
+            pin: null,
+            comments: [],
+            page: null,
+            scrollX: 0,
+            scrollY: 0,
+            viewportWidth: 0,
+            viewportHeight: 0,
+          };
+      return json(200, state);
+    }
     if (url.pathname === PAGE_COMMENTS_ROUTES.list) {
       const target = tabFor("view");
       try {
@@ -366,7 +377,10 @@ export async function routeBrowser(
           pageComments.list(target.target.agentId, target.target.page, { memberId: member.id }),
         );
         const bounded = boundPageComments(comments);
-        return json(200, { comments: bounded.comments.map(toWireComment), more: bounded.more });
+        return json(200, {
+          comments: bounded.comments.map((comment) => toWireComment(comment, member.id)),
+          more: bounded.more,
+        });
       } catch (error) {
         return commentError(error);
       }
@@ -381,7 +395,7 @@ export async function routeBrowser(
           pageComments.create({ ...pin, authorMemberId: member.id, authorName }, stringField(body, "text")),
         );
         browser.removeAnnotatePin(tabFor("chat").id, pinId, holder);
-        return json(200, toWireComment(comment));
+        return json(200, toWireComment(comment, member.id));
       } catch (error) {
         return commentError(error);
       }
@@ -391,7 +405,7 @@ export async function routeBrowser(
       await commentFor(commentId);
       if (!isBoolean(body.resolved)) throw new HttpError(400, "resolved is required.");
       try {
-        return json(200, toWireComment(await runComment(pageComments.resolve(commentId, body.resolved))));
+        return json(200, toWireComment(await runComment(pageComments.resolve(commentId, body.resolved)), member.id));
       } catch (error) {
         return commentError(error);
       }
@@ -410,6 +424,7 @@ export async function routeBrowser(
                 name: authorName,
               }),
             ),
+            member.id,
           ),
         );
       } catch (error) {
@@ -570,25 +585,36 @@ function boundPageComments(comments: PageComment[]): { comments: PageComment[]; 
 
 function pageCommentAuthorName(member: { name?: string | null; username?: string | null }): string | null {
   const name = member.name?.trim();
-  if (name && !name.includes("@")) return name;
+  if (name && !name.includes("@")) return boundWireText(name, PAGE_COMMENT_LIMITS.authorName);
   const username = member.username?.trim();
-  return username && !username.includes("@") ? username : null;
+  return username && !username.includes("@") ? boundWireText(username, PAGE_COMMENT_LIMITS.authorName) : null;
 }
 
-function toWireComment(comment: PageComment): PageCommentsWireComment {
+function boundWireText(value: string | null, limit: number): string | null {
+  if (value === null || value.length <= limit) return value;
+  let end = limit;
+  const last = value.charCodeAt(end - 1);
+  const next = value.charCodeAt(end);
+  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
+  return value.slice(0, end);
+}
+
+function toWireComment(comment: PageComment, memberId: string | null): PageCommentsWireComment {
+  const bounded = (value: string | null, limit: number) => boundWireText(value, limit);
   return {
     id: comment.id,
     agentId: comment.agentId,
-    page: comment.page,
-    x: comment.x,
-    y: comment.y,
-    role: comment.role,
-    name: comment.name,
-    text: comment.text,
+    page: bounded(comment.page, PAGE_COMMENT_LIMITS.page) ?? "",
+    x: Math.max(0, comment.x),
+    y: Math.max(0, comment.y),
+    role: bounded(comment.role, PAGE_COMMENT_LIMITS.target),
+    name: bounded(comment.name, PAGE_COMMENT_LIMITS.target),
+    text: bounded(comment.text, PAGE_COMMENT_LIMITS.text) ?? "",
     state: comment.state,
     messageId: comment.messageId,
     authorMemberId: comment.authorMemberId,
-    authorName: comment.authorName,
+    authorName: bounded(comment.authorName, PAGE_COMMENT_LIMITS.authorName),
+    own: memberId !== null && comment.authorMemberId === memberId,
     createdAt: comment.createdAt,
     updatedAt: comment.updatedAt,
     editedAt: comment.editedAt,
@@ -597,8 +623,9 @@ function toWireComment(comment: PageComment): PageCommentsWireComment {
       commentId: reply.commentId,
       author: reply.author,
       authorMemberId: reply.authorMemberId,
-      authorName: reply.authorName,
-      text: reply.text,
+      authorName: bounded(reply.authorName, PAGE_COMMENT_LIMITS.authorName),
+      own: memberId !== null && reply.authorMemberId === memberId,
+      text: bounded(reply.text, PAGE_COMMENT_LIMITS.reply) ?? "",
       createdAt: reply.createdAt,
       editedAt: reply.editedAt,
     })),

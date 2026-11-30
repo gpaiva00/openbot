@@ -114,6 +114,7 @@ function pageCommentFromWire(comment: PageCommentsWireComment): PageComment {
     messageId: comment.messageId,
     authorMemberId: comment.authorMemberId,
     authorName: comment.authorName,
+    own: comment.own,
     createdAt: comment.createdAt,
     updatedAt: comment.updatedAt,
     editedAt: comment.editedAt,

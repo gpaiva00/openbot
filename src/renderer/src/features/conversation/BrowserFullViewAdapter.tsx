@@ -1,13 +1,12 @@
-import { toast } from "@openbot/ui";
 import BrowserFullView from "@openbot/ui/features/browser/BrowserFullView";
 import BrowserLocalSignInDialog from "@openbot/ui/features/browser/BrowserLocalSignInDialog";
 import type { BrowserPageMenu } from "@openbot/ui/features/browser/browser-page-cover";
 import { useText } from "@openbot/ui/text";
 import { createMemo, onCleanup, Show } from "solid-js";
+import { BrowserRemoteCommentOverlay } from "../browser/BrowserRemoteCommentOverlay";
 import { browserSessionHistory, canReopenBrowserTab } from "../browser/browser-tab-session";
 import { serverSupportsCapability } from "../servers/server-capabilities";
 import { BrowserDockAdapter } from "./BrowserDockAdapter";
-import { browserAnnotateFiles, browserAnnotateText } from "./browser-annotate-message";
 import { createBrowserFullViewControls } from "./browser-full-view-controls";
 import { browserTeachFile, browserTeachSteps } from "./browser-teach-message";
 import { conversationPort } from "./conversation-port";
@@ -43,18 +42,17 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     closeBrowserTeach,
     startBrowserTeach,
     stopBrowserTeach,
-    browserAnnotate,
     browserPageComments,
+    browserRemoteComments,
     showBrowserCommentList,
     toggleBrowserComments,
     selectBrowserComment,
-    canAnnotateBrowserPage,
-    openBrowserAnnotate,
-    closeBrowserAnnotate,
-    startBrowserAnnotate,
-    stopBrowserAnnotate,
-    setBrowserAnnotateNote,
-    removeBrowserAnnotatePin,
+    performBrowserCommentAction,
+    openBrowserCommentThread,
+    pressBrowserCommentAt,
+    hoverBrowserCommentAt,
+    leaveBrowserCommentHover,
+    setBrowserCommentComposeText,
     sendCardFiles,
     addPageText,
   } = useConversationViewScope();
@@ -83,32 +81,13 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     };
   });
 
-  function hasAnnotateNote(notes: Record<string, string>) {
-    return Object.values(notes).some((note) => note.trim().length > 0);
-  }
-  async function saveAnnotate() {
-    const current = browserAnnotate();
-    if (!current) return;
-    if (!hasAnnotateNote(current.notes)) {
-      toast(t("browser.annotate.emptyNotes"));
-      return;
-    }
-    const capture = await stopBrowserAnnotate(true);
-    if (!capture) return;
-    if (!hasAnnotateNote(capture.notes)) {
-      toast(t("browser.annotate.emptyNotes"));
-      return;
-    }
-    const message = t("browser.annotate.message");
-    if (await sendCardFiles(message, browserAnnotateFiles(t, capture.result, capture.notes))) return;
-    addPageText(`${message}\n\n${browserAnnotateText(t, capture.result, capture.notes)}`);
-  }
   const comments = createMemo(() => {
     const current = browserPageComments();
     if (!current) return undefined;
     return {
       active: current.active,
       accent: current.accent,
+      canWrite: current.canWrite,
       paused: current.paused,
       agentName: current.agentName,
       unresolvedCount: current.unresolvedCount,
@@ -119,24 +98,23 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       onSelect: (commentId: string) => void selectBrowserComment(commentId),
     };
   });
-  const annotate = createMemo(() => {
-    const current = browserAnnotate();
-    const name = props.agent?.name;
-    if (!current || name === undefined || props.server?.kind !== "remote") return undefined;
-    return {
-      agentName: name,
-      active: current.phase === "annotating",
-      pending: current.pending,
-      pins: current.pins,
-      notes: current.notes,
-      onStart: () => void startBrowserAnnotate(),
-      onNote: (pinId: string, note: string) => setBrowserAnnotateNote(pinId, note),
-      onRemove: (pinId: string) => void removeBrowserAnnotatePin(pinId),
-      onSend: () => void saveAnnotate(),
-      onClose: () => (current.phase === "annotating" ? void stopBrowserAnnotate(false) : closeBrowserAnnotate()),
-    };
-  });
-
+  const remoteComments = createMemo(() => browserRemoteComments());
+  const commentsOverlay = (
+    <Show when={remoteComments()}>
+      {(view) => (
+        <BrowserRemoteCommentOverlay
+          view={view()}
+          onAction={performBrowserCommentAction}
+          onOpenThread={(commentId) => {
+            const tabId = activeBrowserTab()?.id;
+            if (tabId !== undefined) openBrowserCommentThread(tabId, commentId);
+          }}
+          onComposeText={setBrowserCommentComposeText}
+          voiceEnabled={props.runtime === undefined}
+        />
+      )}
+    </Show>
+  );
   let paneSurface: HTMLDivElement | undefined;
   const setPaneSurface = (element: HTMLDivElement | undefined) => {
     paneSurface = element;
@@ -169,8 +147,6 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       onReopenTab={controls.reopenTab}
       onReload={(tabId) => void reloadBrowserTab(tabId)}
       onStop={(tabId) => void stopBrowserTab(tabId)}
-      onAnnotate={canAnnotateBrowserPage() ? () => void openBrowserAnnotate() : undefined}
-      annotateInPageMenu={props.server?.kind === "remote"}
       onNavigate={(tabId, direction) => void navigateBrowserTab(tabId, direction)}
       onOpenAddress={(url, tabId) => void openBrowserAddress(url, tabId === undefined)}
       canEnterPip={browserCanDetach()}
@@ -194,8 +170,11 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
           : undefined
       }
       teach={full() ? teach() : undefined}
-      annotate={full() ? annotate() : undefined}
       comments={full() ? comments() : undefined}
+      commentsOverlay={full() ? commentsOverlay : undefined}
+      onLiveViewPress={(point, frame) => pressBrowserCommentAt(point, frame)}
+      onLiveViewPointerMove={(point, frame) => hoverBrowserCommentAt(point, frame)}
+      onLiveViewPointerLeave={leaveBrowserCommentHover}
       dock={
         <Show when={full()}>
           <BrowserDockAdapter tab={activeBrowserTab()} overlay={!props.runtime && props.server?.kind === "local"} />

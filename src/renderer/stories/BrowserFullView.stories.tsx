@@ -6,8 +6,6 @@ import type {
   BrowserTab,
 } from "@openbot/contracts/ipc";
 
-const BROWSER_ANNOTATE_MAX_PINS = 1;
-
 import { BrowserDock } from "@openbot/ui/features/browser/BrowserDock";
 import BrowserFullView from "@openbot/ui/features/browser/BrowserFullView";
 import type { BrowserViewRuntime } from "@openbot/ui/features/browser/BrowserLiveView";
@@ -305,47 +303,6 @@ const teach = { agentName: chief.name, pending: false, onStart: fn(), onSave: fn
 export const TeachTask: Story = { args: { teach: { ...teach, startedAt: null } } };
 
 export const TeachTaskRecording: Story = { args: { teach: { ...teach, startedAt: Date.now() - 6000 } } };
-
-const annotate = {
-  agentName: chief.name,
-  active: false,
-  pending: false,
-  pins: [],
-  notes: {},
-  onStart: fn(),
-  onNote: fn(),
-  onRemove: fn(),
-  onSend: fn(),
-  onClose: fn(),
-};
-
-const annotatePins = [
-  { id: "pin-1", role: "button", name: "Proceed to checkout" },
-  { id: "pin-2", role: "textbox", name: "Email" },
-  { id: "pin-3", role: "link", name: "Privacy policy" },
-];
-
-export const CommentOnPage: Story = { args: { annotate } };
-
-export const CommentOnPageWithPins: Story = {
-  args: {
-    annotate: { ...annotate, active: true, pins: annotatePins, notes: { "pin-3": "Move this to the top." } },
-  },
-};
-
-export const CommentOnPageAtLimit: Story = {
-  args: {
-    annotate: {
-      ...annotate,
-      active: true,
-      pins: Array.from({ length: BROWSER_ANNOTATE_MAX_PINS }, (_, index) => ({
-        id: `pin-${index + 1}`,
-        role: index % 3 === 1 ? "textbox" : "button",
-        name: `Control ${index + 1}`,
-      })),
-    },
-  },
-};
 
 export const Empty: Story = { args: { tabs: [], activeTab: undefined, canReopen: false } };
 

@@ -14,7 +14,7 @@ import type { BrowserHost } from "../../backend/browser-host";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import type { PageCommentOperations } from "../../backend/page-comments/page-comment-store";
 import type { AgentFolders } from "../agent-folders";
-import { decodeVoid } from "../remote-host-decoding";
+import { acceptEmpty } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
 import { authorizedHandler, type IpcGroupHandlers } from "./define-ipc-group";
 import {
@@ -174,7 +174,7 @@ export function pageCommentIpcHandlers({
             await Effect.runPromise(pageComments.remove(input.commentId));
           },
           remote: (serverId) =>
-            pageCommentRequest(serverId, PAGE_COMMENTS_ROUTES.remove, decodeVoid, { commentId: input.commentId }),
+            pageCommentRequest(serverId, PAGE_COMMENTS_ROUTES.remove, acceptEmpty, { commentId: input.commentId }),
         }),
       ),
       resolve: authorizedHandler(fromMainRenderer, parsePageCommentResolve, (_event, input) =>
@@ -213,7 +213,7 @@ export function pageCommentIpcHandlers({
             await Effect.runPromise(pageComments.markSent(first.agentId, input.commentIds, input.messageId));
           },
           remote: (serverId) =>
-            pageCommentRequest(serverId, PAGE_COMMENTS_ROUTES.markSent, decodeVoid, {
+            pageCommentRequest(serverId, PAGE_COMMENTS_ROUTES.markSent, acceptEmpty, {
               commentIds: input.commentIds,
               messageId: input.messageId,
             }),
@@ -238,6 +238,7 @@ function pageCommentFromWire(comment: ReturnType<typeof decodePageCommentsCommen
     messageId: comment.messageId,
     authorMemberId: comment.authorMemberId,
     authorName: comment.authorName,
+    own: comment.own,
     createdAt: comment.createdAt,
     updatedAt: comment.updatedAt,
     editedAt: comment.editedAt,

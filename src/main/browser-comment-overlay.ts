@@ -11,6 +11,7 @@ import {
   IPC_ENDPOINTS,
 } from "@openbot/contracts/ipc";
 import { createOpenBotLogger } from "@openbot/logging";
+import { browserCommentCardPlacement } from "@openbot/ui/features/browser/browser-comment-layout";
 import { Effect, Schema, Semaphore } from "effect";
 import { type BrowserWindow, type Input, type Rectangle, type WebContents, WebContentsView } from "electron";
 import { BROWSER_ANNOTATE_MARKER_SIZE } from "../backend/browser-annotate";
@@ -61,15 +62,6 @@ export interface BrowserCommentOverlayOptions {
   setAccent: (tabId: string, accent: string | null) => void;
 }
 
-function intersects(first: Rectangle, second: Rectangle): boolean {
-  return (
-    first.x < second.x + second.width &&
-    first.x + first.width > second.x &&
-    first.y < second.y + second.height &&
-    first.y + first.height > second.y
-  );
-}
-
 export function browserCommentLayout(
   page: BrowserMainPage,
   pin: BrowserCommentPoint,
@@ -79,33 +71,14 @@ export function browserCommentLayout(
   avoid: Rectangle | null = null,
 ): Rectangle | null {
   const zoom = page.zoomFactor > 0 ? page.zoomFactor : 1;
-  const cardWidth = Math.min(Math.round(width * zoom), page.bounds.width);
-  const cardHeight = Math.min(Math.round(height * zoom), page.bounds.height);
   const pinX = page.bounds.x + Math.round((pin.x - scroll.x) * zoom);
   const pinY = page.bounds.y + Math.round((pin.y - scroll.y) * zoom);
-  if (
-    pinX < page.bounds.x ||
-    pinX > page.bounds.x + page.bounds.width ||
-    pinY < page.bounds.y ||
-    pinY > page.bounds.y + page.bounds.height
-  ) {
-    return null;
-  }
-  const gap = Math.round((BROWSER_ANNOTATE_MARKER_SIZE + MARKER_GAP) * zoom);
-  const right = pinX + gap;
-  const left = pinX - gap - cardWidth;
-  const clampX = (value: number) =>
-    Math.min(Math.max(value, page.bounds.x), page.bounds.x + page.bounds.width - cardWidth);
-  const y = Math.min(Math.max(pinY, page.bounds.y), page.bounds.y + page.bounds.height - cardHeight);
-  const rightRect = { x: clampX(right), y, width: cardWidth, height: cardHeight };
-  const leftRect = { x: clampX(left), y, width: cardWidth, height: cardHeight };
-  if (!avoid) {
-    const wantedX = right + cardWidth <= page.bounds.x + page.bounds.width ? right : left;
-    return { x: clampX(wantedX), y, width: cardWidth, height: cardHeight };
-  }
-  if (!intersects(rightRect, avoid)) return rightRect;
-  if (!intersects(leftRect, avoid)) return leftRect;
-  return { x: clampX(avoid.x - cardWidth - MARKER_GAP), y, width: cardWidth, height: cardHeight };
+  return browserCommentCardPlacement(page.bounds, { x: pinX, y: pinY }, height * zoom, {
+    width: width * zoom,
+    markerSize: BROWSER_ANNOTATE_MARKER_SIZE * zoom,
+    gap: MARKER_GAP * zoom,
+    avoid,
+  });
 }
 
 export function browserCommentListLayout(page: BrowserMainPage, height: number, width = LIST_WIDTH): Rectangle | null {
@@ -485,12 +458,9 @@ export class BrowserCommentOverlay {
   }
 
   #sendNull(view: WebContentsView | null, loaded: boolean, overlayView: BrowserCommentOverlayView): void {
-    if (view && loaded && !view.webContents.isDestroyed())
-      sendToRenderer(
-        rendererOf(view),
-        overlayView === "panel" ? IPC_ENDPOINTS.browserComment.panel : IPC_ENDPOINTS.browserComment.presentation,
-        null,
-      );
+    if (!view || !loaded || view.webContents.isDestroyed()) return;
+    if (overlayView === "panel") sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.panel, null);
+    else sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.presentation, null);
   }
 
   #releaseFocus(view: BrowserCommentOverlayView, tabId: string | undefined): void {
@@ -529,11 +499,19 @@ export class BrowserCommentOverlay {
     presentation: BrowserCommentPresentation,
     overlayView: BrowserCommentOverlayView,
   ): void {
-    sendToRenderer(
-      rendererOf(view),
-      overlayView === "panel" ? IPC_ENDPOINTS.browserComment.panel : IPC_ENDPOINTS.browserComment.presentation,
-      { ...presentation, maxHeight: this.#maxHeight(overlayView) },
-    );
+    if (overlayView === "panel") {
+      if (presentation.kind !== "list") return;
+      sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.panel, {
+        ...presentation,
+        maxHeight: this.#maxHeight(overlayView),
+      });
+      return;
+    }
+    if (presentation.kind === "list") return;
+    sendToRenderer(rendererOf(view), IPC_ENDPOINTS.browserComment.presentation, {
+      ...presentation,
+      maxHeight: this.#maxHeight(overlayView),
+    });
   }
 
   #sync(): void {

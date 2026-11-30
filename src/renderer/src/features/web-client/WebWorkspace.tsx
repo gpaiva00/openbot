@@ -296,6 +296,7 @@ import { trackedMediaApproval } from "../conversation/credits-card-analytics";
 import { creditsHoldControls } from "../conversation/credits-hold-controls";
 import {
   type AgentLevelsSource,
+  createAgentLevels,
   createAgentMessageDeleteAccess,
   readerCanDeleteMessage,
 } from "../conversation/message-delete-access";
@@ -1980,6 +1981,10 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         if (event.type === "agent-access-changed") listener();
       }),
   };
+  const agentLevels = createAgentLevels({
+    ...hostAgentLevels,
+    levelsServerId: () => (workspace.state.status === "online" ? (server()?.id ?? null) : null),
+  });
   const messageDeleteSupported = () => workspace.state.capabilities.includes(MESSAGE_DELETE_CAPABILITY);
   const deletesAnyAgentMessage = createAgentMessageDeleteAccess({
     deletesAny: () => canAdministerServer(workspace.state.host?.role),
@@ -4090,6 +4095,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         presence={
                           workspace.state.presence ?? { serverId: server()?.id ?? null, members: [], updatedAt: "" }
                         }
+                        agentAccessLevel={agentLevels(workspace.state.selectedId ?? "")}
                         currentUserEmail={props.accountEmail ?? ""}
                         isOwnSender={isOwnSender}
                         browserEnabled={browserEnabled()}
@@ -4262,6 +4268,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                   server={server()}
                   responseStyle={responseStyle()}
                   presence={workspace.state.presence ?? { serverId: server()?.id ?? null, members: [], updatedAt: "" }}
+                  agentAccessLevel={agentLevels(workspace.state.selectedId ?? "")}
                   currentUserEmail={props.accountEmail ?? ""}
                   isOwnSender={isOwnAgentChatSender}
                   browserEnabled={browserEnabled()}

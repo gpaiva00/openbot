@@ -17,31 +17,12 @@ export interface BrowserTeachBarProps {
   onClose: () => void;
 }
 
-export const BROWSER_ANNOTATE_NOTE_MAX_CHARACTERS = 2_000;
-
-export interface BrowserAnnotatePinView {
-  id: string;
-  role?: string | undefined;
-  name?: string | undefined;
-}
-
-export interface BrowserAnnotateBarProps {
-  agentName: string;
-  active: boolean;
-  pending: boolean;
-  pins: readonly BrowserAnnotatePinView[];
-  notes: Readonly<Record<string, string>>;
-  onStart: () => void;
-  onNote: (pinId: string, note: string) => void;
-  onRemove: (pinId: string) => void;
-  onSend: () => void;
-  onClose: () => void;
-}
-
 export interface BrowserCommentRow {
   id: string;
   number: number;
   page: string;
+  authorName?: string | null | undefined;
+  own?: boolean | undefined;
   text: string;
   state: "draft" | "sent" | "resolved";
   replies: number;
@@ -54,6 +35,7 @@ export interface BrowserCommentRow {
 export interface BrowserCommentsProps {
   active: boolean;
   accent: string | null;
+  canWrite?: boolean | undefined;
   paused: boolean;
   agentName: string;
   unresolvedCount: number;
@@ -85,8 +67,6 @@ export interface BrowserFullViewProps {
   onReopenTab: () => void;
   onReload: (tabId: string) => void;
   onStop: (tabId: string) => void;
-  onAnnotate?: (() => void) | undefined;
-  annotateInPageMenu?: boolean | undefined;
   onNavigate: (tabId: string, direction: "back" | "forward") => void;
   onOpenAddress: (url: string, tabId: string | undefined) => void;
   onSurface: (element: HTMLDivElement | undefined) => void;
@@ -105,8 +85,13 @@ export interface BrowserFullViewProps {
   macWindowControls?: boolean;
   shortcuts?: BrowserShortcutPlatform | undefined;
   teach?: BrowserTeachBarProps | undefined;
-  annotate?: BrowserAnnotateBarProps | undefined;
   comments?: BrowserCommentsProps | undefined;
+  commentsOverlay?: JSX.Element;
+  onLiveViewPress?: ((point: { x: number; y: number }, frame: { width: number; height: number }) => void) | undefined;
+  onLiveViewPointerMove?:
+    | ((point: { x: number; y: number }, frame: { width: number; height: number }) => void)
+    | undefined;
+  onLiveViewPointerLeave?: (() => void) | undefined;
   dock?: JSX.Element;
   dialogs?: JSX.Element;
 }

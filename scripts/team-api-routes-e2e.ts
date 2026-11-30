@@ -410,6 +410,11 @@ import { OPENBOT_CREDITS_EVENTS_CAPABILITY } from "@openbot/contracts/team-proto
 import { optionalRouteCodec } from "@openbot/contracts/team-protocol/optional-routes";
 import {
   decodePageCommentsCapture,
+  decodePageCommentsComment,
+  decodePageCommentsHover,
+  decodePageCommentsList,
+  decodePageCommentsListAll,
+  decodePageCommentsState,
   PAGE_COMMENTS_CAPABILITY,
   PAGE_COMMENTS_MAX_IMAGE_CHARACTERS,
   PAGE_COMMENTS_ROUTES,
@@ -680,7 +685,9 @@ import {
   providerEnvironmentSecret,
 } from "../src/main/provider-environment-store";
 import { RemoteChatContentPreferenceStore } from "../src/main/remote-chat-content-preference-store";
+import { acceptEmpty } from "../src/main/remote-host-decoding";
 import { downloadTransferInParts, uploadTransferInParts } from "../src/main/remote-instance-transfer-chunks";
+import { RemoteServerClient } from "../src/main/remote-server-client";
 import { RemoteRequestError } from "../src/main/remote-server-errors";
 import { RemoteWorkflowError } from "../src/main/remote-service-effects";
 import { SidebarPinStore } from "../src/main/sidebar-pin-store";
@@ -2280,6 +2287,10 @@ const ANNOTATE_PINS: ReturnType<TeamApiBrowser["annotatePins"]> = [
   { id: "pin-2", x: 0, y: 0 },
 ];
 let annotatePinsNow: ReturnType<TeamApiBrowser["annotatePins"]> = ANNOTATE_PINS;
+let annotatePageNow = ANNOTATE_PAGE;
+let annotateScrollNow = { x: 12, y: 34 };
+let annotateCommentsNow = [{ id: "comment-1", x: 1, y: 2 }];
+let annotateViewportNow = { width: 1_200, height: 800 };
 let annotateImage: string | null = null;
 const annotateImageAtLimit = () => {
   const prefix = "data:image/png;base64,";
@@ -2338,18 +2349,18 @@ const browser: TeamApiBrowser = {
     record("stopAnnotate", tabId, ...annotateHolder(holder), save);
     return Effect.succeed(
       save
-        ? { page: ANNOTATE_PAGE, pins: annotatePinsNow, image: annotateImage }
+        ? { page: annotatePageNow, pins: annotatePinsNow, image: annotateImage }
         : { page: null, pins: [], image: null },
     );
   },
-  annotatePage: (tabId) => (tabId === "tab-private" ? null : { agentId: "agent-ada", page: ANNOTATE_PAGE }),
+  annotatePage: (tabId) => (tabId === "tab-private" ? null : { agentId: "agent-ada", page: annotatePageNow }),
   annotatePin: (tabId, pinId, holder) => {
     record("annotatePin", tabId, pinId, ...annotateHolder(holder));
     const pin = annotatePinsNow.find((entry) => entry.id === pinId);
     return pin
       ? {
           agentId: "agent-ada",
-          page: ANNOTATE_PAGE,
+          page: annotatePageNow,
           x: pin.x,
           y: pin.y,
           role: pin.role ?? null,
@@ -2362,13 +2373,17 @@ const browser: TeamApiBrowser = {
   },
   pageCommentState: (tabId, holder) => {
     record("pageCommentState", tabId, ...annotateHolder(holder));
-    return {
+    return Effect.succeed({
       active: true,
       paused: false,
       pin: annotatePinsNow[0] ?? null,
-      comments: [{ id: "comment-1", x: 1, y: 2 }],
-      page: ANNOTATE_PAGE,
-    };
+      comments: annotateCommentsNow,
+      page: annotatePageNow,
+      scrollX: annotateScrollNow.x,
+      scrollY: annotateScrollNow.y,
+      viewportWidth: annotateViewportNow.width,
+      viewportHeight: annotateViewportNow.height,
+    });
   },
   hoverPageComment: (tabId, holder, x, y) => {
     record("hoverPageComment", tabId, ...annotateHolder(holder), x, y);
@@ -8176,6 +8191,10 @@ try {
         field(state.body, "page") === ANNOTATE_PAGE &&
         isDeepStrictEqual(field(state.body, "pin"), ANNOTATE_PINS[0]) &&
         isDeepStrictEqual(field(state.body, "comments"), [{ id: "comment-1", x: 1, y: 2 }]) &&
+        field(state.body, "scrollX") === 12 &&
+        field(state.body, "scrollY") === 34 &&
+        field(state.body, "viewportWidth") === 1_200 &&
+        field(state.body, "viewportHeight") === 800 &&
         noPinId.status === 400 &&
         isDeepStrictEqual(callsOf("startAnnotate"), [held]) &&
         isDeepStrictEqual(callsOf("pageCommentState"), [held]),
@@ -8372,6 +8391,168 @@ try {
         isDeepStrictEqual(callsOf("stopAnnotate").at(-1), [...held, false]),
       summary(stopped),
     );
+    {
+      annotatePageNow = "https://shop.example/café/注文";
+      annotatePinsNow = [{ id: "pin-edge", x: 1.5, y: 2.25 }];
+      annotateScrollNow = { x: -12.5, y: -34.25 };
+      annotateCommentsNow = [{ id: "comment-edge", x: 12.5, y: 34.75 }];
+      annotateViewportNow = { width: 0, height: 0 };
+      const edgeTarget = {
+        agentId: "agent-ada",
+        page: annotatePageNow,
+        x: 1.5,
+        y: 2.25,
+        role: null,
+        name: null,
+        anchor: null,
+        authorMemberId: null,
+        authorName: null,
+      };
+      const edgeComment = await Effect.runPromise(pageComments.create(edgeTarget, "Line one\nEmoji 😀"));
+      await Effect.runPromise(
+        pageComments.updateText(edgeComment.id, "Edited\n😀", { memberId: null, deleteAny: true }),
+      );
+      for (let index = 0; index < 50; index += 1)
+        await Effect.runPromise(
+          pageComments.addReply(
+            edgeComment.id,
+            index % 2 === 0 ? "agent" : "user",
+            `Reply ${index}\n😀`,
+            index % 2 === 0 ? undefined : { memberId: bobId, name: null },
+          ),
+        );
+      await Effect.runPromise(pageComments.resolve(edgeComment.id, true));
+
+      const edgeServerId = "edge-host";
+      const edgeServer = {
+        id: edgeServerId,
+        name: "Edge host",
+        apiUrl: `http://127.0.0.1:${String(port)}`,
+        fingerprint: "",
+        username: "bob",
+        encryptedToken: "",
+        remoteDesktopAvailable: false,
+        role: "member" as const,
+      };
+      const edgeClient = new RemoteServerClient({
+        appVersion: "0.0.0-e2e",
+        servers: {
+          require: (id) => {
+            if (id !== edgeServerId) throw new Error("Unknown edge host.");
+            return edgeServer;
+          },
+          token: () => bobToken,
+        },
+        connections: {
+          compatibilityFor: () => null,
+          issueFor: () => null,
+          setCompatibility: () => {},
+          clearStaleIssue: () => {},
+          reportError: () => {},
+        },
+        transport: null,
+      });
+      const edgeResults: { route: string; ok: boolean; error?: string }[] = [];
+      async function runEdge<T>(route: string, body: unknown, decoder: (value: unknown) => T): Promise<T | null> {
+        try {
+          const value = await Effect.runPromise(
+            edgeClient.request(edgeServerId, route, decoder, { method: "POST", body }),
+          );
+          edgeResults.push({ route, ok: true });
+          return value;
+        } catch (error) {
+          edgeResults.push({ route, ok: false, error: String(error) });
+          return null;
+        }
+      }
+      await runEdge(PAGE_COMMENTS_ROUTES.start, { tabId: "tab-1" }, acceptEmpty);
+      const edgeState = await runEdge(PAGE_COMMENTS_ROUTES.state, { tabId: "tab-1" }, decodePageCommentsState);
+      const edgeList = await runEdge(PAGE_COMMENTS_ROUTES.list, { tabId: "tab-1" }, decodePageCommentsList);
+      await runEdge(
+        PAGE_COMMENTS_ROUTES.listAll,
+        { agentId: "agent-ada", includeResolved: true },
+        decodePageCommentsListAll,
+      );
+      const createdEdge = await runEdge(
+        PAGE_COMMENTS_ROUTES.create,
+        { tabId: "tab-1", pinId: "pin-edge", text: "Created\n😀" },
+        decodePageCommentsComment,
+      );
+      if (createdEdge) {
+        await runEdge(
+          PAGE_COMMENTS_ROUTES.update,
+          { commentId: createdEdge.id, text: "Updated\n😀" },
+          decodePageCommentsComment,
+        );
+        await runEdge(
+          PAGE_COMMENTS_ROUTES.markSent,
+          { commentIds: [createdEdge.id], messageId: "message-edge" },
+          acceptEmpty,
+        );
+        const edgeReply = await runEdge(
+          PAGE_COMMENTS_ROUTES.reply,
+          { commentId: createdEdge.id, text: "Reply\n😀" },
+          decodePageCommentsComment,
+        );
+        const edgeReplyId = edgeReply?.replies.at(-1)?.id;
+        if (edgeReplyId !== undefined) {
+          await runEdge(
+            PAGE_COMMENTS_ROUTES.replyUpdate,
+            { commentId: createdEdge.id, replyId: edgeReplyId, text: "Reply edited\n😀" },
+            decodePageCommentsComment,
+          );
+          await runEdge(
+            PAGE_COMMENTS_ROUTES.replyRemove,
+            { commentId: createdEdge.id, replyId: edgeReplyId },
+            decodePageCommentsComment,
+          );
+        }
+        await runEdge(
+          PAGE_COMMENTS_ROUTES.resolve,
+          { commentId: createdEdge.id, resolved: true },
+          decodePageCommentsComment,
+        );
+      }
+      annotateImage = annotateImageAtLimit();
+      await runEdge(PAGE_COMMENTS_ROUTES.capture, { tabId: "tab-1" }, decodePageCommentsCapture);
+      annotateImage = null;
+      annotatePinsNow = [{ id: "pin-edge-2", x: 3.5, y: 4.5 }];
+      await runEdge(PAGE_COMMENTS_ROUTES.pinRemove, { tabId: "tab-1", pinId: "pin-edge-2" }, acceptEmpty);
+      if (createdEdge)
+        await runEdge(PAGE_COMMENTS_ROUTES.scroll, { tabId: "tab-1", commentId: createdEdge.id }, acceptEmpty);
+      await runEdge(PAGE_COMMENTS_ROUTES.hover, { tabId: "tab-1", x: -5, y: -7 }, decodePageCommentsHover);
+      await runEdge(PAGE_COMMENTS_ROUTES.seen, { commentIds: [] }, acceptEmpty);
+      if (createdEdge) await runEdge(PAGE_COMMENTS_ROUTES.remove, { commentId: createdEdge.id }, acceptEmpty);
+      await runEdge(PAGE_COMMENTS_ROUTES.stop, { tabId: "tab-1" }, acceptEmpty);
+
+      check(
+        "every page-comments route passes through the real client decoder without protocol_error",
+        edgeResults.length === 18 && edgeResults.every((entry) => entry.ok),
+        edgeResults.filter((entry) => !entry.ok),
+      );
+      check(
+        "the real client decoders take negative scroll, fractional points, a null author, a non-ASCII page and 50 replies",
+        edgeState?.scrollX === -12.5 &&
+          edgeState.scrollY === -34.25 &&
+          edgeState.comments[0]?.x === 12.5 &&
+          edgeState.viewportWidth === 0 &&
+          edgeList?.comments.some(
+            (comment) =>
+              comment.page === annotatePageNow &&
+              comment.authorName === null &&
+              comment.replies.length === 50 &&
+              comment.state === "resolved" &&
+              comment.editedAt !== null,
+          ) === true,
+        { state: edgeState, list: edgeList?.comments.map((comment) => comment.id) },
+      );
+      await Effect.runPromise(pageComments.remove(edgeComment.id, { memberId: null, deleteAny: true }));
+      annotatePageNow = ANNOTATE_PAGE;
+      annotateScrollNow = { x: 12, y: 34 };
+      annotateCommentsNow = [{ id: "comment-1", x: 1, y: 2 }];
+      annotateViewportNow = { width: 1_200, height: 800 };
+    }
+
     const target = {
       agentId: "agent-ada",
       page: ANNOTATE_PAGE,

@@ -26,7 +26,13 @@ export function annotateMarkerContains(
   target: { x: number; y: number },
   size = BROWSER_ANNOTATE_MARKER_SIZE,
 ): boolean {
-  return target.x >= point.x && target.x <= point.x + size && target.y >= point.y - size && target.y <= point.y;
+  const tolerance = 5;
+  return (
+    target.x >= point.x - tolerance &&
+    target.x <= point.x + size + tolerance &&
+    target.y >= point.y - size - tolerance &&
+    target.y <= point.y + tolerance
+  );
 }
 
 export function addAnnotatePin(

@@ -1671,7 +1671,6 @@ const openbotApi: OpenBotDesktopApi = {
       startTeach: decodeVoid,
       stopTeach: decodeBrowserTeachSteps,
       startAnnotate: decodeVoid,
-      listAnnotatePins: decodeBrowserAnnotatePins,
       listAnnotateState: decodeBrowserAnnotateState,
       removeAnnotatePin: decodeBrowserAnnotatePins,
       stopAnnotate: decodeBrowserAnnotateResult,

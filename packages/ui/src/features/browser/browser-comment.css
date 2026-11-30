@@ -342,10 +342,6 @@ html[data-surface="browser-comment"] #root {
   padding-bottom: var(--openbot-space-1);
 }
 
-.browser-comment-reply-box .browser-comment-footer {
-  padding-inline: 12px 6px;
-}
-
 .browser-comment-card .browser-comment-reply-input {
   min-height: 40px;
   height: 40px;
@@ -398,6 +394,10 @@ html[data-surface="browser-comment"] #root {
   align-items: center;
   justify-content: space-between;
   gap: var(--openbot-space-2);
+}
+
+.browser-comment-reply-box .browser-comment-footer {
+  padding-inline: 12px 6px;
 }
 
 .browser-comment-compose .browser-comment-footer {
@@ -619,4 +619,30 @@ html[data-surface="browser-comment"] #root {
 
 .browser-comment-card-host[data-modal] > .browser-comment-card {
   visibility: hidden;
+}
+
+.browser-comment-remote {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.browser-comment-remote-card {
+  position: absolute;
+  z-index: 2;
+  pointer-events: auto;
+}
+
+.browser-comment-remote-floating {
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
+}
+
+.browser-comment-remote-panel {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  pointer-events: auto;
 }

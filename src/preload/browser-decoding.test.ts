@@ -157,7 +157,17 @@ describe("browser decoders", () => {
     [
       "browser annotate state",
       decodeBrowserAnnotateState,
-      { pins: annotatePins.slice(0, 1), comments: [{ id: "comment-1" }] },
+      {
+        pins: annotatePins.slice(0, 1),
+        comments: [{ id: "comment-1" }],
+        active: true,
+        paused: false,
+        page: "https://example.com/",
+        scrollX: 12,
+        scrollY: 34,
+        viewportWidth: 1_200,
+        viewportHeight: 800,
+      },
     ],
     ["browser annotate ended", decodeBrowserAnnotateEnded, { tabId: "tab-1" }],
     ["live view frame", decodeBrowserLiveViewEvent, frame],
@@ -274,6 +284,11 @@ describe("browser decoders", () => {
       "browser annotate state with 21 pins",
       decodeBrowserAnnotateState,
       { pins: Array.from({ length: 21 }, (_, index) => ({ id: `pin-${index}`, x: 0, y: 0 })), comments: [] },
+    ],
+    [
+      "browser annotate state with a negative viewport",
+      decodeBrowserAnnotateState,
+      { pins: [], comments: [], viewportWidth: -1 },
     ],
     ["browser annotate ended without a tab", decodeBrowserAnnotateEnded, {}],
     [

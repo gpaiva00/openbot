@@ -180,6 +180,7 @@ export interface ConversationProps {
   server: ServerSummary | undefined;
   responseStyle?: ResponseStyle | undefined;
   presence: TeamPresenceSnapshot;
+  agentAccessLevel?: import("@openbot/contracts/ipc").AgentAccessLevel | undefined;
   currentUserEmail: string;
   currentUserChatColor?: AvatarColor | null | undefined;
   isOwnSender: (senderId: string) => boolean;

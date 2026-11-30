@@ -38,7 +38,8 @@ const clickTargetScript = `(hit) => {
   const inputRoles = { checkbox: "checkbox", radio: "radio", button: "button", submit: "button", reset: "button", image: "button", range: "slider", search: "searchbox" };
   const tagRoles = { a: "link", button: "button", select: "combobox", textarea: "textbox", summary: "button", label: "label" };
   const textRoles = ["link", "button", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "checkbox", "radio", "switch", "treeitem", "label"];
-  const role = target.getAttribute("role") || (tag === "input" ? inputRoles[type] || "textbox" : tagRoles[tag]) || tag;
+  const explicitRole = target.getAttribute("role");
+  const role = (explicitRole === "img" ? "image" : explicitRole) || (tag === "input" ? inputRoles[type] || "textbox" : tagRoles[tag]) || tag;
   const text = (value) => (value || "").replace(/\\s+/g, " ").trim();
   const tree = target.getRootNode();
   const byId = (id) => (typeof tree.getElementById === "function" ? tree : document).getElementById(id);
@@ -144,7 +145,8 @@ const annotateTargetScript = `(hit, point) => {
     const editable = element.isContentEditable || tag === "textarea" || (tag === "input" && !["checkbox", "radio", "button", "submit", "reset", "image", "range"].includes(type)) || tag === "select";
     const fieldLabel = () => text([...(element.labels || [])].map((label) => label.textContent).join(" ")) || text(element.getAttribute("placeholder"));
     const valueNamed = tag === "input" && ["button", "submit", "reset"].includes(type);
-    const role = element.getAttribute("role") || (tag === "input" ? inputRoles[type] || "textbox" : tagRoles[tag]) || tag;
+    const explicitRole = element.getAttribute("role");
+    const role = (explicitRole === "img" ? "image" : explicitRole) || (tag === "input" ? inputRoles[type] || "textbox" : tagRoles[tag]) || tag;
     const name =
       ownLabel ||
       (editable || (tag === "input" && !valueNamed) ? fieldLabel() : "") ||
@@ -154,7 +156,8 @@ const annotateTargetScript = `(hit, point) => {
       text(element.getAttribute("alt"));
     return { rect, target: { role, name: name.slice(0, ${ANNOTATE_TEXT_CHARACTERS * 2}) }, anchor: anchorOf(), context: contextOf() };
   }
-  const role = element.getAttribute("role") || ariaRoles[tag] || (text(element.innerText) ? "text" : "section");
+  const explicitRole = element.getAttribute("role");
+  const role = (explicitRole === "img" ? "image" : explicitRole) || ariaRoles[tag] || (text(element.innerText) ? "text" : "section");
   const name =
     ownLabel ||
     text(element.getAttribute("alt")) ||

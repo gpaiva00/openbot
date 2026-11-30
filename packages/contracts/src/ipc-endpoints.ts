@@ -1920,7 +1920,6 @@ export const IPC_ENDPOINTS = {
     startTeach: request<string, void>()("browser:teach-start"),
     stopTeach: request<BrowserTeachStopInput, BrowserTeachStep[]>()("browser:teach-stop"),
     startAnnotate: request<string, void>()("browser:annotate-start"),
-    listAnnotatePins: request<string, BrowserAnnotatePin[]>()("browser:annotate-pins"),
     listAnnotateState: request<string, BrowserAnnotateState>()("browser:annotate-state"),
     removeAnnotatePin: request<BrowserAnnotateRemoveInput, BrowserAnnotatePin[]>()("browser:annotate-remove"),
     stopAnnotate: request<BrowserAnnotateStopInput, BrowserAnnotateResult>()("browser:annotate-stop"),

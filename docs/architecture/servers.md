@@ -1010,7 +1010,7 @@ gets no step and changes nothing. A client shows the action only when the host a
 `page-comments-v1` (protocol 10 only) lets a member put numbered comments on a page in an agent's
 tab that they can see. The routes are `POST /v1/browser/comments/start` (`{ tabId }`, answers `{}`),
 `stop` (`{ tabId }`, answers `{}`), `state` (`{ tabId }`, answers `{ active, paused, pin, comments,
-page }`), `list` (`{ tabId }`, answers the newest 200 comments of the page and `more`), `list-all`
+page, scrollX, scrollY, viewportWidth, viewportHeight }`), `list` (`{ tabId }`, answers the newest 200 comments of the page and `more`), `list-all`
 (`{ agentId, includeResolved }`, answers at most 200 comments of the agents that the member may
 see), `create` (`{ tabId, pinId, text }`), `update` (`{ commentId, text }`), `remove`
 (`{ commentId }`), `resolve` (`{ commentId, resolved }`), `reply` (`{ commentId, text }`),
@@ -1018,7 +1018,9 @@ see), `create` (`{ tabId, pinId, text }`), `update` (`{ commentId, text }`), `re
 answers `{ image }`), `pin-remove` (`{ tabId, pinId }`), `scroll` (`{ tabId, commentId }`), `hover`
 (`{ tabId, x, y }`, answers `{ commentId }`) and `seen` (`{ commentIds }`). `image` is a PNG data URL
 of the visible part of the page with the markers, at most 1,400,000 characters. The host draws the
-outline for a remote holder in the streamed page, at most one read each 80 ms for a tab. Each change
+outline for a remote holder in the streamed page, at most one read each 80 ms for a tab. The client
+uses the scroll and viewport fields to put its DOM cards and markers over the live view. In the web
+client the cards use the composer voice path. Each change
 sends `page-comments-changed { agentId, page }` to the members that can see the agent. A draft is private to
 its author until it is sent: `list`, `list-all`, `state`, the markers and the counts show only sent
 and resolved comments and the member's own drafts. The person at the host sees only drafts with no

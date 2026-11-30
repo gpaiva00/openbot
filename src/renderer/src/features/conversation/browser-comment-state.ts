@@ -21,11 +21,4 @@ export function commentSelectionState<State extends BrowserCommentSelectionState
   };
 }
 
-export function browserCommentViewHeight(
-  cardHeight: number,
-  menuHeights: readonly number[],
-  maxHeight: number,
-): number {
-  const wanted = Math.max(cardHeight, ...menuHeights);
-  return Math.max(0, Math.ceil(Math.min(wanted, maxHeight)));
-}
+export { browserCommentViewHeight } from "@openbot/ui/features/browser/browser-comment-layout";

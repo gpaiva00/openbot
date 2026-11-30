@@ -1841,24 +1841,49 @@ export class BrowserHost {
     return { pins: this.#annotateUnsavedPinsOf(session), comments: this.#annotateCommentsOf(session) };
   }
 
-  pageCommentState(tabId: string, holder: BrowserUserControlHolder): PageCommentsWireState {
-    const empty: PageCommentsWireState = { active: false, paused: false, pin: null, comments: [], page: null };
+  readonly pageCommentState = Effect.fn("BrowserHost.pageCommentState")(function* (
+    this: BrowserHost,
+    tabId: string,
+    holder: BrowserUserControlHolder,
+  ): Effect.fn.Return<PageCommentsWireState> {
+    const empty: PageCommentsWireState = {
+      active: false,
+      paused: false,
+      pin: null,
+      comments: [],
+      page: null,
+      scrollX: 0,
+      scrollY: 0,
+      viewportWidth: 0,
+      viewportHeight: 0,
+    };
     const session = this.#annotations.get(tabId);
     if (!session || !sameUserControlHolder(session.holder, holder)) return empty;
     const tab = this.#tabs.get(tabId);
-    const page = tab ? this.#annotatePageKey(tab) : null;
+    const key = tab ? this.#annotatePageKey(tab) : null;
+    const page = key !== null && key.length <= PAGE_COMMENT_LIMITS.page ? key : null;
     const comments = session.saved.flatMap((marker) => {
       const point = this.#annotateMarkerPoint(marker);
-      return point ? [{ id: marker.id, x: point.x, y: point.y }] : [];
+      return point ? [{ id: marker.id, x: Math.max(0, point.x), y: Math.max(0, point.y) }] : [];
     });
+    const read =
+      tab && !tab.closing && !tab.contents.isDestroyed()
+        ? yield* Effect.result(tab.engine.annotateViewport())
+        : Result.succeed({ scrollX: 0, scrollY: 0, width: 0, height: 0 });
+    const viewport = Result.isSuccess(read) ? read.success : { scrollX: 0, scrollY: 0, width: 0, height: 0 };
+    if (this.#annotations.get(tabId) !== session || !sameUserControlHolder(session.holder, holder)) return empty;
     return {
       active: true,
       paused: session.paused,
       pin: this.#annotateUnsavedPinsOf(session)[0] ?? null,
       comments,
       page,
+      scrollX: viewport.scrollX,
+      scrollY: viewport.scrollY,
+      viewportWidth: viewport.width,
+      viewportHeight: viewport.height,
     };
-  }
+  }).bind(this);
 
   readonly hoverPageComment = Effect.fn("BrowserHost.hoverPageComment")(function* (
     this: BrowserHost,
@@ -2225,11 +2250,6 @@ export class BrowserHost {
     }
     if (input.type === "mouseUp") {
       event.preventDefault();
-      return;
-    }
-    if (this.#annotateLists.has(tab.id) && input.type === "mouseDown") {
-      event.preventDefault();
-      this.#closeAnnotateList(tab.id);
       return;
     }
     if (input.type === "mouseLeave") {

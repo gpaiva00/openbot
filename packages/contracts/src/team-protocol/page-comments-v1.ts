@@ -61,6 +61,7 @@ export interface PageCommentsWireReply {
   author: (typeof REPLY_AUTHORS)[number];
   authorMemberId: string | null;
   authorName: string | null;
+  own: boolean;
   text: string;
   createdAt: string;
   editedAt: string | null;
@@ -79,6 +80,7 @@ export interface PageCommentsWireComment {
   messageId: string | null;
   authorMemberId: string | null;
   authorName: string | null;
+  own: boolean;
   createdAt: string;
   updatedAt: string;
   editedAt: string | null;
@@ -106,6 +108,10 @@ export interface PageCommentsWireState {
   pin: PageCommentsWirePin | null;
   comments: PageCommentsWireCommentPoint[];
   page: string | null;
+  scrollX: number;
+  scrollY: number;
+  viewportWidth: number;
+  viewportHeight: number;
 }
 
 export interface PageCommentsWireListResult {
@@ -130,9 +136,12 @@ const point: AdminDecoder = (value) => {
     throw new Error("Invalid page comments point.");
   return value;
 };
+const finiteNumber: AdminDecoder = (value) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Invalid page comments number.");
+  return value;
+};
 const originalPoint: AdminDecoder = (value) => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
-    throw new Error("Invalid page comments point.");
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Invalid page comments point.");
   return value;
 };
 const page: AdminDecoder = (value) => {
@@ -168,6 +177,10 @@ const state = fields({
   pin: nullable(pin),
   comments: commentPoints,
   page: nullable(page),
+  scrollX: finiteNumber,
+  scrollY: finiteNumber,
+  viewportWidth: point,
+  viewportHeight: point,
 });
 const capture = fields({ image: nullable(image) });
 const hover = fields({ commentId: nullable(identifier) });
@@ -183,6 +196,7 @@ const reply = fields({
   },
   authorMemberId: nullable(identifier),
   authorName: nullable(string(COMMENT_LIMITS.authorName)),
+  own: boolean,
   text: string(COMMENT_LIMITS.reply),
   createdAt: string(COMMENT_LIMITS.time),
   editedAt: nullable(string(COMMENT_LIMITS.time)),
@@ -205,6 +219,7 @@ const pageComment: AdminDecoder = (value) => {
     messageId: nullable(identifier),
     authorMemberId: nullable(identifier),
     authorName: nullable(string(COMMENT_LIMITS.authorName)),
+    own: boolean,
     createdAt: string(COMMENT_LIMITS.time),
     updatedAt: string(COMMENT_LIMITS.time),
     editedAt: nullable(string(COMMENT_LIMITS.time)),
@@ -306,6 +321,10 @@ export function decodePageCommentsState(input: unknown): PageCommentsWireState {
     pin: decoded.pin === null ? null : wirePin(decoded.pin),
     comments: wireCommentPoints(decoded.comments),
     page: decoded.page === null ? null : isString(decoded.page) ? decoded.page : null,
+    scrollX: Number(decoded.scrollX),
+    scrollY: Number(decoded.scrollY),
+    viewportWidth: Number(decoded.viewportWidth),
+    viewportHeight: Number(decoded.viewportHeight),
   };
 }
 
@@ -404,6 +423,7 @@ function wireComment(value: unknown): PageCommentsWireComment {
     messageId: decoded.messageId === null ? null : String(decoded.messageId),
     authorMemberId: decoded.authorMemberId === null ? null : String(decoded.authorMemberId),
     authorName: decoded.authorName === null ? null : String(decoded.authorName),
+    own: decoded.own === true,
     createdAt: String(decoded.createdAt),
     updatedAt: String(decoded.updatedAt),
     editedAt: decoded.editedAt === null ? null : String(decoded.editedAt),
@@ -419,6 +439,7 @@ function wireReply(value: unknown): PageCommentsWireReply {
     author: value.author === "agent" ? "agent" : "user",
     authorMemberId: value.authorMemberId === null ? null : String(value.authorMemberId),
     authorName: value.authorName === null ? null : String(value.authorName),
+    own: value.own === true,
     text: String(value.text),
     createdAt: String(value.createdAt),
     editedAt: value.editedAt === null ? null : String(value.editedAt),

@@ -33,6 +33,9 @@ interface BrowserLiveViewProps {
   clipboard: boolean;
   site?: string | undefined;
   onFrameSize?: (size: { width: number; height: number }) => void;
+  onPress?: ((point: { x: number; y: number }, frame: { width: number; height: number }) => void) | undefined;
+  onPointerMove?: ((point: { x: number; y: number }, frame: { width: number; height: number }) => void) | undefined;
+  onPointerLeave?: (() => void) | undefined;
 }
 
 export function browserPageSite(url: string | undefined): string | undefined {
@@ -304,12 +307,21 @@ export default function BrowserLiveView(props: BrowserLiveViewProps) {
         role="img"
         aria-label={t("browser.liveView.label")}
         hidden={!state.live}
-        onMouseMove={(event) => pointer(event, "move")}
+        onMouseMove={(event) => {
+          pointer(event, "move");
+          const size = frame();
+          const at = point(event);
+          if (size && at) props.onPointerMove?.({ x: at.x * size.width, y: at.y * size.height }, size);
+        }}
         onMouseDown={(event) => {
           canvas()?.focus();
           pointer(event, "down");
+          const size = frame();
+          const at = point(event);
+          if (size && at) props.onPress?.({ x: at.x * size.width, y: at.y * size.height }, size);
         }}
         onMouseUp={(event) => pointer(event, "up")}
+        onMouseLeave={() => props.onPointerLeave?.()}
         onContextMenu={(event) => event.preventDefault()}
         onWheel={(event) => {
           const at = point(event);

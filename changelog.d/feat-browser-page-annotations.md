@@ -13,3 +13,12 @@
 
 - Share the page comments with the members who can see the agent and the tab on a joined server,
   with the author of each comment and reply, the `page-comments-v1` capability and its routes.
+
+- Show the page comments of a joined server over the live view in the desktop app and the web
+  client, with the same cards and panel, the author of each entry, actions only on your own entries,
+  and a read-only panel when you can only view the agent. The old comment bar and page menu item are
+  gone.
+
+- Put the card at its marker on a joined server, keep it clear of the panel, and give the focus back
+  to the page when it closes. A press at the tip of a saved marker opens its thread. A member with
+  view access gets a read-only panel.

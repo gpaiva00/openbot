@@ -159,7 +159,7 @@ export function ConversationComposer() {
     canTeachBrowserTask,
     openBrowserTeach,
     canAnnotateBrowserPage,
-    openBrowserAnnotate,
+    openBrowserComments,
   } = useConversationViewScope();
   const { t, format, errorMessage, sourceText: localizeSourceText } = useText();
   const voicePhase = () => (voiceThreadKey() === undefined ? sharedVoicePhase() : "idle");
@@ -173,7 +173,7 @@ export function ConversationComposer() {
   const [skillPickerRequest, setSkillPickerRequest] = createSignal(0);
   const pickSkill = () => (channel ? undefined : () => setSkillPickerRequest((current) => current + 1));
   const teachTask = () => (channel || !canTeachBrowserTask() ? undefined : () => void openBrowserTeach());
-  const annotatePage = () => (channel || !canAnnotateBrowserPage() ? undefined : () => void openBrowserAnnotate());
+  const annotatePage = () => (channel || !canAnnotateBrowserPage() ? undefined : () => void openBrowserComments());
   const askSideQuestion = () => {
     if (channel || !sideQuestionAvailable()) return undefined;
     return () => {
