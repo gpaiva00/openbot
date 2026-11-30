@@ -1007,14 +1007,29 @@ the recording, and `POST /v1/browser/teach/stop` (`{ tabId, save }`) gives the t
 gets no step and changes nothing. A client shows the action only when the host also has
 `browser-user-control-v1`.
 
-`browser-annotate-v1` (protocol 10 only) lets a member put numbered comments on a page in an agent's
-tab that they can see: `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`) takes the tab for
-the member, `/pins` (`{ tabId }`) and `/remove` (`{ tabId, pinId }`) answer `{ pins }`, at most 20,
-and `/stop` (`{ tabId, save }`) gives the tab back and answers `{ page, pins, image }`. `image` is a
-PNG data URL of the visible part of the page with the pins, at most 1,400,000 characters, and `page`
-has no query, no hash and no credentials. Only the session that started the comments can read or
-change them; another session gets no pin and changes nothing. A client shows the action only when the
-host also has `browser-user-control-v1`.
+`page-comments-v1` (protocol 10 only) lets a member put numbered comments on a page in an agent's
+tab that they can see. The routes are `POST /v1/browser/comments/start` (`{ tabId }`, answers `{}`),
+`stop` (`{ tabId }`, answers `{}`), `state` (`{ tabId }`, answers `{ active, paused, pin, comments,
+page }`), `list` (`{ tabId }`, answers the newest 200 comments of the page and `more`), `list-all`
+(`{ agentId, includeResolved }`, answers at most 200 comments of the agents that the member may
+see), `create` (`{ tabId, pinId, text }`), `update` (`{ commentId, text }`), `remove`
+(`{ commentId }`), `resolve` (`{ commentId, resolved }`), `reply` (`{ commentId, text }`),
+`reply-update`, `reply-remove`, `mark-sent` (`{ commentIds, messageId }`), `capture` (`{ tabId }`,
+answers `{ image }`), `pin-remove` (`{ tabId, pinId }`), `scroll` (`{ tabId, commentId }`), `hover`
+(`{ tabId, x, y }`, answers `{ commentId }`) and `seen` (`{ commentIds }`). `image` is a PNG data URL
+of the visible part of the page with the markers, at most 1,400,000 characters. The host draws the
+outline for a remote holder in the streamed page, at most one read each 80 ms for a tab. Each change
+sends `page-comments-changed { agentId, page }` to the members that can see the agent. A draft is private to
+its author until it is sent: `list`, `list-all`, `state`, the markers and the counts show only sent
+and resolved comments and the member's own drafts. The person at the host sees only drafts with no
+author. `mark-sent` accepts only the caller's own drafts and refuses the whole call otherwise. Sending
+a page comment needs the chat level on the agent; reading needs the view level. The comments, their
+replies and the author names of sent comments are shared with everyone who can see the agent and the
+tab, like the agent's chat. The author name is the member's name, else the username, else null; an
+e-mail address is never saved. A member changes only their own comment and reply. A comment thread
+can be deleted by its author, the person at the host, or a member with manage access to the agent. An
+agent reply cannot be edited or removed alone. Anyone with access can resolve or reopen a comment. A
+client shows the action only when the host also has `browser-user-control-v1`.
 
 `browser-page-state-v1` adds `POST /v1/browser/page-state` (empty body) and `POST /v1/browser/stop`
 (`{ tabId }`). Both answer with `{ tabs: [{ tabId, canGoBack, canGoForward }] }`, and each change
@@ -1243,7 +1258,7 @@ host advertises a capability only when its `TeamApiAdmin` member exists.
 | `memory-review-v1` | Read and set how often the host's agents review their memories in the background, or Off | `hostAdmin` |
 | `browsing-memory-v1` | Read and set whether the host records what a person does in an agent's browser tab that they hold, for the memory review of that agent. Protocol 9 only | `hostAdmin` |
 | `browser-teach-v1` | Start and stop the recording of a task that a member shows in an agent's browser tab. The steps go only to the session that started it. Protocol 9 only | none: each member, for a tab they can see |
-| `browser-annotate-v1` | Put numbered comments on a page in an agent's browser tab, with a picture of the visible part of the page. The comments go only to the session that started them. Protocol 10 only | none: each member, for a tab they can see |
+| `page-comments-v1` | Put numbered comments on a page in an agent's browser tab, with a picture of the visible part of the page. The comments, replies and author names are shared with each member who can see the agent and the tab. Protocol 10 only | none: each member, for a tab they can see |
 | `skill-learning-v1` | Read and set whether the memory reviews of the host's agents save the skills they learn, ask first, or do not look for skills. Sends the skill name of a skill question in chat messages, and saves that skill on Save (any member with chat level). Protocol 9 only | `hostAdmin`, `agent.saveSkillSuggestion` |
 | `feedback-withdraw-v1` | Remove on a feedback thank-you card in an agent's own chat (the owner only, who approves each report). The host takes the report off GitHub with its own OpenBot account, which sent it, and changes the card for every member. Protocol 9 only | `agent.withdrawFeedback` |
 | `agent-notification-levels-v1` | Read and set the member's own notification level of the server and of each agent | none: each member, own levels only |

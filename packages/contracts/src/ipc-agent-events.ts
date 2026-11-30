@@ -100,6 +100,7 @@ export type AgentEvent =
     }
   | { type: "sidebar-pins-changed"; items: SidebarPin[]; updatedAt: string | null }
   | { type: "agent-access-changed"; revision: number }
+  | { type: "page-comments-changed"; agentId: string; page: string }
   | { type: "conversation"; snapshot: ConversationSnapshot }
   | { type: "conversation-invalidated"; agentId: string; revision: number }
   | { type: "conversation-page"; page: ConversationPage }
@@ -257,6 +258,8 @@ export function isAgentEvent(value: unknown): value is AgentEvent {
       return isSidebarPinsSnapshot({ items: value.items, updatedAt: value.updatedAt });
     case "agent-access-changed":
       return isNumber(value.revision) && Number.isSafeInteger(value.revision) && value.revision >= 0;
+    case "page-comments-changed":
+      return isIdentifier(value.agentId) && isString(value.page) && value.page.length > 0 && value.page.length <= 2_048;
     case "conversation":
       return isConversationSnapshot(value.snapshot);
     case "conversation-invalidated":

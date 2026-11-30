@@ -266,6 +266,7 @@ import {
 } from "./browser-comment-decoding";
 import {
   decodeBrowserAnnotateChange,
+  decodeBrowserAnnotateCommentId,
   decodeBrowserAnnotateEnded,
   decodeBrowserAnnotateHover,
   decodeBrowserAnnotateImage,
@@ -1677,6 +1678,7 @@ const openbotApi: OpenBotDesktopApi = {
       captureAnnotate: decodeBrowserAnnotateImage,
       clearAnnotateReplyDots: decodeVoid,
       scrollToAnnotateComment: decodeVoid,
+      hoverAnnotateComment: decodeBrowserAnnotateCommentId,
       annotateChanged: decodeBrowserAnnotateChange,
       annotateHover: decodeBrowserAnnotateHover,
       annotateEnded: decodeBrowserAnnotateEnded,

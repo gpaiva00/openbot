@@ -9,12 +9,6 @@ import {
 } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
-  BROWSER_ANNOTATE_CAPABILITY,
-  BROWSER_ANNOTATE_ROUTES,
-  decodeBrowserAnnotatePins,
-  decodeBrowserAnnotateResult,
-} from "@openbot/contracts/team-protocol/browser-annotate-v1";
-import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
   decodeBrowserHttpSignInSnapshot,
@@ -56,6 +50,14 @@ import {
   TEAM_BROWSER_VIEW_CLIPBOARD_CAPABILITY,
 } from "@openbot/contracts/team-protocol/browser-view-v1";
 import { TEAM_BROWSER_NAVIGATION_CAPABILITY } from "@openbot/contracts/team-protocol/current";
+import {
+  decodePageCommentsCapture,
+  decodePageCommentsHover,
+  decodePageCommentsState,
+  PAGE_COMMENTS_CAPABILITY,
+  PAGE_COMMENTS_ROUTES,
+} from "@openbot/contracts/team-protocol/page-comments-v1";
+import type { TeamProtocolV2Json } from "@openbot/contracts/team-protocol/webrtc-framing";
 import { sourceText } from "@openbot/i18n/source";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import type { BrowserHost } from "../../backend/browser-host";
@@ -77,6 +79,7 @@ import type { RemoteServerManager } from "../remote-server-manager";
 import {
   parseBrowserAnnotateCapture,
   parseBrowserAnnotateClearReplies,
+  parseBrowserAnnotateHover,
   parseBrowserAnnotateRemove,
   parseBrowserAnnotateScroll,
   parseBrowserAnnotateStop,
@@ -255,9 +258,9 @@ export function browserIpcHandlers({
     serverId: string,
     route: string,
     decode: (value: unknown) => Result,
-    body: { tabId: string; pinId?: string; save?: boolean },
+    body: TeamProtocolV2Json,
   ): Promise<Result> => {
-    if (!remoteServers.supportsCapability(serverId, BROWSER_ANNOTATE_CAPABILITY))
+    if (!remoteServers.supportsCapability(serverId, PAGE_COMMENTS_CAPABILITY))
       throw new Error(sourceText("error.backend.browserAnnotateUnsupported"));
     return runCauseEffect(remoteServers.request(serverId, route, decode, { method: "POST", body }));
   };
@@ -482,55 +485,95 @@ export function browserIpcHandlers({
       startAnnotate: payloadHandler(stringPayload("tabId"), (tabId) =>
         routeToServer(remoteServers.activeServerId, {
           local: () => runCauseEffect(browser.startAnnotate(tabId, { kind: "local" })),
-          remote: (serverId) => annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.start, acceptEmpty, { tabId }),
+          remote: (serverId) => annotateRequest(serverId, PAGE_COMMENTS_ROUTES.start, acceptEmpty, { tabId }),
         }),
       ),
       listAnnotatePins: payloadHandler(stringPayload("tabId"), (tabId) =>
         routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
           local: () => browser.annotatePins(tabId, { kind: "local" }),
-          remote: (serverId) =>
-            annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.pins, decodeBrowserAnnotatePins, { tabId }),
+          remote: async (serverId) => {
+            const state = await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.state, decodePageCommentsState, {
+              tabId,
+            });
+            return state.pin ? [state.pin] : [];
+          },
         }),
       ),
       listAnnotateState: payloadHandler(stringPayload("tabId"), (tabId) =>
         routeToServer<BrowserAnnotateState>(remoteServers.activeServerId, {
           local: () => browser.annotateState(tabId, { kind: "local" }),
-          remote: async (serverId) => ({
-            pins: await annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.pins, decodeBrowserAnnotatePins, { tabId }),
-            comments: [],
-          }),
+          remote: async (serverId) => {
+            const state = await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.state, decodePageCommentsState, {
+              tabId,
+            });
+            return {
+              pins: state.pin ? [state.pin] : [],
+              comments: state.comments,
+              active: state.active,
+              paused: state.paused,
+              page: state.page,
+            };
+          },
         }),
       ),
       removeAnnotatePin: payloadHandler(parseBrowserAnnotateRemove, (input) =>
         routeToServer<BrowserAnnotatePin[]>(remoteServers.activeServerId, {
           local: () => browser.removeAnnotatePin(input.tabId, input.pinId, { kind: "local" }),
-          remote: (serverId) =>
-            annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.remove, decodeBrowserAnnotatePins, input),
+          remote: async (serverId) => {
+            await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.pinRemove, decodeVoid, {
+              tabId: input.tabId,
+              pinId: input.pinId,
+            });
+            const state = await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.state, decodePageCommentsState, {
+              tabId: input.tabId,
+            });
+            return state.pin ? [state.pin] : [];
+          },
         }),
       ),
       stopAnnotate: payloadHandler(parseBrowserAnnotateStop, (input) =>
         routeToServer<BrowserAnnotateResult>(remoteServers.activeServerId, {
           local: () => runCauseEffect(browser.stopAnnotate(input.tabId, { kind: "local" }, input.save)),
-          remote: (serverId) =>
-            annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.stop, decodeBrowserAnnotateResult, input),
+          remote: async (serverId) => {
+            await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.stop, acceptEmpty, { tabId: input.tabId });
+            return { page: null, pins: [], image: null };
+          },
         }),
       ),
       captureAnnotate: payloadHandler(parseBrowserAnnotateCapture, (input) =>
         routeToServer<string | null>(remoteServers.activeServerId, {
           local: () => runCauseEffect(browser.captureAnnotate(input.tabId, { kind: "local" })),
-          remote: () => null,
+          remote: async (serverId) =>
+            (
+              await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.capture, decodePageCommentsCapture, {
+                tabId: input.tabId,
+              })
+            ).image,
         }),
       ),
       clearAnnotateReplyDots: payloadHandler(parseBrowserAnnotateClearReplies, (input) =>
         routeToServer<void>(remoteServers.activeServerId, {
           local: () => browser.clearAnnotateReplyDots(input.tabId, input.commentIds),
-          remote: () => undefined,
+          remote: (serverId) =>
+            annotateRequest(serverId, PAGE_COMMENTS_ROUTES.seen, decodeVoid, { commentIds: input.commentIds }),
         }),
       ),
       scrollToAnnotateComment: payloadHandler(parseBrowserAnnotateScroll, (input) =>
         routeToServer<void>(remoteServers.activeServerId, {
           local: () => browser.scrollToComment(input.tabId, input.commentId),
-          remote: () => undefined,
+          remote: (serverId) =>
+            annotateRequest(serverId, PAGE_COMMENTS_ROUTES.scroll, decodeVoid, {
+              tabId: input.tabId,
+              commentId: input.commentId,
+            }),
+        }),
+      ),
+      hoverAnnotateComment: payloadHandler(parseBrowserAnnotateHover, (input) =>
+        routeToServer<string | null>(remoteServers.activeServerId, {
+          local: () => null,
+          remote: async (serverId) =>
+            (await annotateRequest(serverId, PAGE_COMMENTS_ROUTES.hover, decodePageCommentsHover, { ...input }))
+              .commentId,
         }),
       ),
       listTabs: handler(() =>

@@ -1,3 +1,4 @@
+import type { BrowserAnnotateHoverInput } from "@openbot/contracts/ipc";
 import {
   AVATAR_HUES,
   type AvatarHue,
@@ -45,9 +46,9 @@ import {
 } from "@openbot/contracts/ipc-decoding";
 import { type DynamicRecord, isBoolean, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import {
-  BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
-  BROWSER_ANNOTATE_MAX_PINS,
-} from "@openbot/contracts/team-protocol/browser-annotate-v1";
+  PAGE_COMMENTS_HOVER_INTERVAL_MS,
+  PAGE_COMMENTS_MAX_IMAGE_CHARACTERS,
+} from "@openbot/contracts/team-protocol/page-comments-v1";
 
 const CONTROL_PHASES = ["acting", "waiting"] as const;
 const DIALOG_TYPES = ["alert", "confirm"] as const;
@@ -55,6 +56,7 @@ const VIEWPORT_MODES = ["fill", "custom"] as const;
 const VIEWPORT_PRESETS = ["desktop", "tablet", "mobile"] as const;
 const COLOR_SCHEMES = ["light", "dark", "system"] as const;
 const ANNOTATE_TEXT_CHARACTERS = 120;
+const BROWSER_ANNOTATE_MAX_PINS = 20;
 const ANNOTATE_IMAGE = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u;
 
 export function decodeBrowserTab(value: unknown): BrowserTab {
@@ -332,8 +334,35 @@ export function decodeBrowserAnnotateImage(value: unknown): string | null {
 
 function annotateComments(value: unknown): BrowserAnnotateComment[] {
   if (!Array.isArray(value) || value.length > 200) throw new Error("Invalid browser annotate comments.");
-  return value.map((entry) => ({ id: requiredString(decodeRecord(entry, "browser annotate comment"), "id") }));
+  return value.map((entry) => {
+    const comment = decodeRecord(entry, "browser annotate comment");
+    const x = comment.x;
+    const y = comment.y;
+    return {
+      id: requiredString(comment, "id"),
+      ...(isNumber(x) && Number.isFinite(x) && x >= 0 ? { x } : {}),
+      ...(isNumber(y) && Number.isFinite(y) && y >= 0 ? { y } : {}),
+    };
+  });
 }
+
+export function decodeBrowserAnnotateCommentId(value: unknown): string | null {
+  if (value === null) return null;
+  if (!isString(value) || value.length === 0 || value.length > 128)
+    throw new Error("Invalid browser annotate comment.");
+  return value;
+}
+
+export function decodeBrowserAnnotateHoverInput(value: unknown): BrowserAnnotateHoverInput {
+  const input = decodeRecord(value, "browser annotate hover");
+  const x = requiredNumber(input, "x");
+  const y = requiredNumber(input, "y");
+  if (!Number.isFinite(x) || x < 0 || !Number.isFinite(y) || y < 0) throw new Error("Invalid browser annotate point.");
+  const tabId = requiredString(input, "tabId");
+  return { tabId, x, y };
+}
+
+export const ANNOTATE_HOVER_INTERVAL_MS = PAGE_COMMENTS_HOVER_INTERVAL_MS;
 
 function annotatePins(value: unknown, maximum = BROWSER_ANNOTATE_MAX_PINS): BrowserAnnotatePin[] {
   if (!Array.isArray(value) || value.length > maximum) {
@@ -362,7 +391,7 @@ function annotateText(value: unknown): string {
 
 function annotateImage(value: unknown): string | null {
   if (value === null) return null;
-  if (!isString(value) || value.length > BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS || !ANNOTATE_IMAGE.test(value)) {
+  if (!isString(value) || value.length > PAGE_COMMENTS_MAX_IMAGE_CHARACTERS || !ANNOTATE_IMAGE.test(value)) {
     throw new Error("Invalid browser annotate image.");
   }
   return value;

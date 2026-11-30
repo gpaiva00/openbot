@@ -7,6 +7,7 @@ import { homedir, hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
+import { avatarHeadColor } from "@openbot/brand/bloub-avatar";
 import { isKeyOnlyProvider, isManagedRuntimeProvider } from "@openbot/contracts/agent-providers";
 import { leadingAddress } from "@openbot/contracts/chat-tag-references";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
@@ -1492,7 +1493,11 @@ export async function createApplicationServices({
     agentChat: (threadId) => browserAgentChat(store, agentThreads, threadId),
     profileProxy: (profileId) => browserProxyConnection(browserProxyStore, browserProxyCipher, profileId),
     onProxyStatusChanged: () => browserProxyStatusChanged(),
-    annotateMarkers: (agentId, page) => pageComments.savedMarkers(agentId, page),
+    annotateMarkers: (agentId, page, viewer) => pageComments.savedMarkers(agentId, page, viewer),
+    annotateAccent: (agentId) => {
+      const agent = store.get(agentId);
+      return agent ? avatarHeadColor(agent.avatarSeed, agent.avatarHue, agent.avatarColor ?? null) : null;
+    },
     computerExit: (memberId) => browserEgress.exit(memberId),
     quitShortcut: (input) => windows.handleQuitShortcut(mainWindow, input),
     pagePreload: join(__dirname, "../preload/browserPage.cjs"),
@@ -1609,7 +1614,7 @@ export async function createApplicationServices({
   teardown.push(TEARDOWN_ORDER.browserComment, "the browser comment card", () => browserComment.destroy());
   const stopPageCommentChanged = pageComments.onChanged((agentId, page) => {
     sendToRenderer(mainWindow, IPC_ENDPOINTS.pageComments.changed, { agentId, page });
-    browser.refreshAnnotateMarkers(agentId, page, pageComments.savedMarkers(agentId, page));
+    browser.refreshAnnotateMarkers(agentId, page);
   });
   const stopPageCommentReply = pageComments.onAgentReply((change) =>
     browser.markAnnotateReply(change.agentId, change.page, change.commentId),
@@ -2513,6 +2518,11 @@ export async function createApplicationServices({
         );
       }),
     tables,
+  });
+  service.on("event", (event) => {
+    if (event.type === "agents-changed") for (const agent of event.agents) browser.refreshAnnotateAccent(agent.id);
+    else if (event.type === "agent-colors-changed")
+      for (const entry of event.agents) browser.refreshAnnotateAccent(entry.agentId);
   });
   teardown.push(TEARDOWN_ORDER.service, "the agent service", () => runCauseEffect(service.stop()));
   serverPersonality.onChange(() => service.responseStyleChanged());
@@ -3493,6 +3503,7 @@ export async function createApplicationServices({
     mailbox,
     attachmentPreviews,
     browser,
+    pageComments,
     chat: teamChatStore,
     channels: service.channels,
     mcpServers: service,

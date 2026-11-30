@@ -22,6 +22,7 @@ import { type LiveVoiceEvent, liveVoiceEvent } from "./live-voice-v1";
 import { type MachineAlertEvent, machineAlertEvent } from "./machine-resources-v1";
 import { type MessagePinsEvent, messagePinsEvent } from "./message-pins-v1";
 import { type OpenBotCreditsEvent, openBotCreditsEvent } from "./openbot-credits-events-v1";
+import { type PageCommentsChangedEvent, pageCommentsChangedEvent } from "./page-comments-v1";
 import { type QuietTurnCompletedEvent, quietTurnEvent } from "./quiet-turn-v1";
 import { type RemoteChatContentEvent, remoteChatContentEvent } from "./remote-chat-content-v1";
 import { type RoutineFlowsEvent, routineFlowsEvent } from "./routine-flows-v1";
@@ -36,6 +37,7 @@ import { type WorkflowsEvent, workflowsEvent } from "./workflows-v1";
 
 export type OptionalTeamEvent =
   | AgentAccessEvent
+  | PageCommentsChangedEvent
   | AgentColorsEvent
   | AgentHiddenEvent
   | AgentNotificationLevelsEvent
@@ -77,6 +79,7 @@ export interface OptionalTeamEventOptions {
 export function optionalTeamEvent(value: unknown, options?: OptionalTeamEventOptions): OptionalTeamEvent | null {
   const event =
     agentAccessEvent(value) ??
+    pageCommentsChangedEvent(value) ??
     agentColorsEvent(value) ??
     agentHiddenEvent(value) ??
     agentNotificationLevelsEvent(value) ??

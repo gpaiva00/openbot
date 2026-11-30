@@ -13,6 +13,8 @@ export const PAGE_COMMENT_SCHEMA_SQL = `
     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 2000),
     state TEXT NOT NULL DEFAULT 'draft' CHECK(state IN ('draft', 'sent', 'resolved')),
     message_id TEXT CHECK(message_id IS NULL OR length(message_id) BETWEEN 1 AND 255),
+    author_member_id TEXT CHECK(author_member_id IS NULL OR length(author_member_id) BETWEEN 1 AND 255),
+    author_name TEXT CHECK(author_name IS NULL OR length(author_name) <= 120),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     edited_at TEXT
@@ -22,6 +24,8 @@ export const PAGE_COMMENT_SCHEMA_SQL = `
     reply_id TEXT PRIMARY KEY,
     comment_id TEXT NOT NULL REFERENCES page_comments(comment_id) ON DELETE CASCADE,
     author TEXT NOT NULL CHECK(author IN ('agent', 'user')),
+    author_member_id TEXT CHECK(author_member_id IS NULL OR length(author_member_id) BETWEEN 1 AND 255),
+    author_name TEXT CHECK(author_name IS NULL OR length(author_name) <= 120),
     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 4000),
     created_at TEXT NOT NULL,
     edited_at TEXT

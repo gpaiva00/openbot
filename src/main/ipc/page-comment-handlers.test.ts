@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import type { AgentSummary, PageComment } from "@openbot/contracts/ipc";
+import { type AgentSummary, LOCAL_SERVER_ID, type PageComment } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PageCommentError } from "../../backend/page-comments/page-comment-store";
@@ -22,7 +22,16 @@ const MAIN_ID = 1;
 const OVERLAY_ID = 2;
 
 const PAGE = { agentId: "chief", page: "https://shop.example/orders" };
-const PIN = { ...PAGE, x: 12.5, y: 640, role: "button", name: "Buy 界", anchor: null };
+const PIN = {
+  ...PAGE,
+  x: 12.5,
+  y: 640,
+  role: "button",
+  name: "Buy 界",
+  anchor: null,
+  authorMemberId: null,
+  authorName: null,
+};
 const AGENT: AgentSummary = {
   id: "chief",
   provider: "codex",
@@ -52,6 +61,8 @@ const COMMENT: PageComment = {
   text: "Change this.",
   state: "draft",
   messageId: null,
+  authorMemberId: null,
+  authorName: null,
   createdAt: "2026-11-02T09:00:00.000Z",
   updatedAt: "2026-11-02T09:00:00.000Z",
   editedAt: null,
@@ -142,6 +153,13 @@ function register(options: RegisterOptions = {}) {
       requireAgent: (agentId) => {
         if (agentId !== AGENT.id) throw new Error("Unknown agent.");
         return AGENT;
+      },
+    },
+    remoteServers: {
+      activeServerId: LOCAL_SERVER_ID,
+      supportsCapability: () => false,
+      request: () => {
+        throw new Error("No remote server.");
       },
     },
     mainRendererIds: () => new Set([MAIN_ID]),

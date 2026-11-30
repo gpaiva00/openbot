@@ -10,3 +10,6 @@
 - Refine the page comments: a separate "All comments" panel with page and resolved filters, a
   compact compose card with an agent chip, speech-pin markers in the agent's colour, inline edit of
   every comment of the person, a delete modal, and the context of the pressed element.
+
+- Share the page comments with the members who can see the agent and the tab on a joined server,
+  with the author of each comment and reply, the `page-comments-v1` capability and its routes.

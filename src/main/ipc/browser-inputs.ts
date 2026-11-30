@@ -6,6 +6,7 @@ import {
   BROWSER_CONTROL_DETAIL_ACTIONS,
   type BrowserAnnotateCaptureInput,
   type BrowserAnnotateClearRepliesInput,
+  type BrowserAnnotateHoverInput,
   type BrowserAnnotateRemoveInput,
   type BrowserAnnotateScrollInput,
   type BrowserAnnotateStopInput,
@@ -107,6 +108,14 @@ export function parseBrowserAnnotateScroll(value: unknown): BrowserAnnotateScrol
 export function parseBrowserAnnotateStop(value: unknown): BrowserAnnotateStopInput {
   if (!isObject(value) || !isBoolean(value.save)) throw new Error("Invalid browser annotate request.");
   return { tabId: requireString(value.tabId, "tabId"), save: value.save };
+}
+
+export function parseBrowserAnnotateHover(value: unknown): BrowserAnnotateHoverInput {
+  if (!isObject(value) || !isNumber(value.x) || !isNumber(value.y))
+    throw new Error("Invalid browser annotate request.");
+  if (!Number.isFinite(value.x) || !Number.isFinite(value.y) || value.x < 0 || value.y < 0)
+    throw new Error("Invalid browser annotate point.");
+  return { tabId: requireString(value.tabId, "tabId"), x: value.x, y: value.y };
 }
 
 export function parseVisibility(value: unknown): BrowserVisibilityInput {

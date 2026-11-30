@@ -203,12 +203,6 @@ import {
   BITWARDEN_CONNECTOR_ROUTES,
 } from "@openbot/contracts/team-protocol/bitwarden-connector-v1";
 import {
-  BROWSER_ANNOTATE_CAPABILITY,
-  BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
-  BROWSER_ANNOTATE_ROUTES,
-  decodeBrowserAnnotateResult,
-} from "@openbot/contracts/team-protocol/browser-annotate-v1";
-import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
 } from "@openbot/contracts/team-protocol/browser-http-sign-in-v1";
@@ -415,6 +409,12 @@ import {
 import { OPENBOT_CREDITS_EVENTS_CAPABILITY } from "@openbot/contracts/team-protocol/openbot-credits-events-v1";
 import { optionalRouteCodec } from "@openbot/contracts/team-protocol/optional-routes";
 import {
+  decodePageCommentsCapture,
+  PAGE_COMMENTS_CAPABILITY,
+  PAGE_COMMENTS_MAX_IMAGE_CHARACTERS,
+  PAGE_COMMENTS_ROUTES,
+} from "@openbot/contracts/team-protocol/page-comments-v1";
+import {
   PASSWORD_MANAGERS_CAPABILITY,
   PASSWORD_MANAGERS_CODECS,
   PASSWORD_MANAGERS_ROUTES,
@@ -612,6 +612,7 @@ import { MailboxStore } from "../src/backend/mailbox-store";
 import { MessageDeleteRefused } from "../src/backend/message-delete";
 import { MessagePinRefused } from "../src/backend/message-pins";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
+import { PageCommentStore } from "../src/backend/page-comments/page-comment-store";
 import { canConfineProcesses } from "../src/backend/process-confinement";
 import { RoutineResultError } from "../src/backend/routine-results/routine-results";
 import type { OwnedRoutineRecord } from "../src/backend/routine-store";
@@ -2285,7 +2286,7 @@ const annotateImageAtLimit = () => {
   const head = "iVBORw0KGgo";
   const padding = "==";
   const base64 =
-    head + "A".repeat(BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS - prefix.length - head.length - padding.length) + padding;
+    head + "A".repeat(PAGE_COMMENTS_MAX_IMAGE_CHARACTERS - prefix.length - head.length - padding.length) + padding;
   return `${prefix}${base64}`;
 };
 const annotateHolder = (holder: { kind: string; sessionId?: string }) =>
@@ -2340,6 +2341,48 @@ const browser: TeamApiBrowser = {
         ? { page: ANNOTATE_PAGE, pins: annotatePinsNow, image: annotateImage }
         : { page: null, pins: [], image: null },
     );
+  },
+  annotatePage: (tabId) => (tabId === "tab-private" ? null : { agentId: "agent-ada", page: ANNOTATE_PAGE }),
+  annotatePin: (tabId, pinId, holder) => {
+    record("annotatePin", tabId, pinId, ...annotateHolder(holder));
+    const pin = annotatePinsNow.find((entry) => entry.id === pinId);
+    return pin
+      ? {
+          agentId: "agent-ada",
+          page: ANNOTATE_PAGE,
+          x: pin.x,
+          y: pin.y,
+          role: pin.role ?? null,
+          name: pin.name ?? null,
+          anchor: null,
+          authorMemberId: null,
+          authorName: null,
+        }
+      : null;
+  },
+  pageCommentState: (tabId, holder) => {
+    record("pageCommentState", tabId, ...annotateHolder(holder));
+    return {
+      active: true,
+      paused: false,
+      pin: annotatePinsNow[0] ?? null,
+      comments: [{ id: "comment-1", x: 1, y: 2 }],
+      page: ANNOTATE_PAGE,
+    };
+  },
+  hoverPageComment: (tabId, holder, x, y) => {
+    record("hoverPageComment", tabId, ...annotateHolder(holder), x, y);
+    return Effect.succeed("comment-1");
+  },
+  captureAnnotate: (tabId, holder) => {
+    record("captureAnnotate", tabId, ...annotateHolder(holder));
+    return Effect.succeed(annotateImage);
+  },
+  scrollToComment: (tabId, commentId, holder) => {
+    record("scrollToComment", tabId, commentId, ...annotateHolder(holder ?? { kind: "local" }));
+  },
+  markPageCommentsSeen: (tabId, holder, commentIds) => {
+    record("markPageCommentsSeen", tabId, ...annotateHolder(holder), commentIds);
   },
   releaseUserControlHeldBy: (holder) => {
     releasedHolders.push(holder);
@@ -2856,6 +2899,7 @@ const machine = new MachineAlertMonitor({
   onError: (message) => logged.push(message),
 });
 const database = new OpenBotDatabase(join(root, "user-data"));
+const pageComments = new PageCommentStore({ database });
 let server: TeamApiServer | null = null;
 let channelHost: TeamApiServer | null = null;
 let channelService: ChannelService | null = null;
@@ -2993,6 +3037,7 @@ try {
     mailbox,
     attachmentPreviews,
     browser,
+    pageComments,
     chat: new TeamChatStore(database),
     skills: chatSkills,
     admin: {
@@ -8081,18 +8126,19 @@ try {
   }
 
   {
-    const v10 = { capabilities: [BROWSER_ANNOTATE_CAPABILITY], protocol: TEAM_PROTOCOL_V10 };
-    annotatePinsNow = ANNOTATE_PINS;
+    hidden = { agents: hidden.agents.filter((entry) => entry.agentId !== "agent-ada") };
+    const v10 = { capabilities: [PAGE_COMMENTS_CAPABILITY], protocol: TEAM_PROTOCOL_V10 };
+    annotatePinsNow = [...ANNOTATE_PINS];
     annotateImage = null;
     const compatibility = await call("GET", TEAM_API_ROUTES.compatibility, { protocol: TEAM_PROTOCOL_V10 });
     const older = await call("GET", TEAM_API_ROUTES.compatibility, { protocol: TEAM_PROTOCOL_V9 });
     check(
-      "the host advertises browser-annotate-v1 on protocol 10 only",
-      list(field(compatibility.body, "capabilities")).includes(BROWSER_ANNOTATE_CAPABILITY) &&
-        !list(field(older.body, "capabilities")).includes(BROWSER_ANNOTATE_CAPABILITY),
+      "the host advertises page-comments-v1 on protocol 10 only",
+      list(field(compatibility.body, "capabilities")).includes(PAGE_COMMENTS_CAPABILITY) &&
+        !list(field(older.body, "capabilities")).includes(PAGE_COMMENTS_CAPABILITY),
       [summary(compatibility), summary(older)],
     );
-    const unsupported = await call("POST", BROWSER_ANNOTATE_ROUTES.start, {
+    const unsupported = await call("POST", PAGE_COMMENTS_ROUTES.start, {
       token: bobToken,
       json: { tabId: "tab-1" },
       protocol: TEAM_PROTOCOL_V10,
@@ -8104,99 +8150,434 @@ try {
       summary(unsupported),
     );
     const bobSession = store.authenticateSession(bobToken)?.sessionId;
-    const started = await call("POST", BROWSER_ANNOTATE_ROUTES.start, {
-      token: bobToken,
-      json: { tabId: "tab-1" },
-      ...v10,
-    });
-    const read = await call("POST", BROWSER_ANNOTATE_ROUTES.pins, {
-      token: bobToken,
-      json: { tabId: "tab-1" },
-      ...v10,
-    });
-    const noPinId = await call("POST", BROWSER_ANNOTATE_ROUTES.remove, {
-      token: bobToken,
-      json: { tabId: "tab-1" },
-      ...v10,
-    });
-    const removed = await call("POST", BROWSER_ANNOTATE_ROUTES.remove, {
-      token: bobToken,
-      json: { tabId: "tab-1", pinId: "pin-2" },
-      ...v10,
-    });
     const held = ["tab-1", "member", bobSession];
+    const started = await call("POST", PAGE_COMMENTS_ROUTES.start, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const state = await call("POST", PAGE_COMMENTS_ROUTES.state, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const noPinId = await call("POST", PAGE_COMMENTS_ROUTES.pinRemove, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
     check(
-      "a member starts the comments, reads the pins and removes one; the host gets the tab, the holder and the pin id",
+      "a member starts the mode and reads its pin, page and markers; the host gets the tab and the holder",
       started.status === 200 &&
         isDeepStrictEqual(started.body, {}) &&
-        isDeepStrictEqual(read.body, { pins: ANNOTATE_PINS }) &&
+        state.status === 200 &&
+        field(state.body, "active") === true &&
+        field(state.body, "paused") === false &&
+        field(state.body, "page") === ANNOTATE_PAGE &&
+        isDeepStrictEqual(field(state.body, "pin"), ANNOTATE_PINS[0]) &&
+        isDeepStrictEqual(field(state.body, "comments"), [{ id: "comment-1", x: 1, y: 2 }]) &&
         noPinId.status === 400 &&
-        isDeepStrictEqual(removed.body, { pins: [ANNOTATE_PINS[0]] }) &&
         isDeepStrictEqual(callsOf("startAnnotate"), [held]) &&
-        isDeepStrictEqual(callsOf("annotatePins"), [held]) &&
-        isDeepStrictEqual(
-          callsOf("removeAnnotatePin").map((args) => args.slice(0, 2)),
-          [["tab-1", "pin-2"]],
-        ) &&
-        callsOf("removeAnnotatePin").every((args) => isDeepStrictEqual(args.slice(2), held.slice(1))),
-      [summary(started), summary(read), summary(noPinId), summary(removed)],
+        isDeepStrictEqual(callsOf("pageCommentState"), [held]),
+      [summary(started), summary(state), summary(noPinId)],
     );
-    const hidden = await call("POST", BROWSER_ANNOTATE_ROUTES.start, {
+    const hiddenStart = await call("POST", PAGE_COMMENTS_ROUTES.start, {
       token: bobToken,
       json: { tabId: "tab-private" },
       ...v10,
     });
     check(
       "a member cannot comment on a private tab",
-      errorIs(hidden, 404, sourceText("error.backend.browserTabNotFound")) &&
+      errorIs(hiddenStart, 404, sourceText("error.backend.browserTabNotFound")) &&
         !callsOf("startAnnotate").some((args) => args[0] === "tab-private"),
-      summary(hidden),
+      summary(hiddenStart),
     );
-    const noSave = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
+    const created = await call("POST", PAGE_COMMENTS_ROUTES.create, {
+      token: bobToken,
+      json: { tabId: "tab-1", pinId: "pin-1", text: "Change the total." },
+      ...v10,
+    });
+    const commentId = created.status === 200 ? field(created.body, "id") : null;
+    const listed = await call("POST", PAGE_COMMENTS_ROUTES.list, {
       token: bobToken,
       json: { tabId: "tab-1" },
       ...v10,
     });
-    const saved = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
-      token: bobToken,
-      json: { tabId: "tab-1", save: true },
+    check(
+      "a member creates a comment from the host pin and reads the page list",
+      created.status === 200 &&
+        typeof commentId === "string" &&
+        field(created.body, "authorName") === "Bob" &&
+        field(created.body, "text") === "Change the total." &&
+        listed.status === 200 &&
+        list(field(listed.body, "comments")).length === 1 &&
+        callsOf("annotatePin").length === 1 &&
+        callsOf("removeAnnotatePin").some((args) => args[0] === "tab-1" && args[1] === "pin-1"),
+      [summary(created), summary(listed)],
+    );
+    const adaDraftList = await call("POST", PAGE_COMMENTS_ROUTES.list, {
+      token: adaToken,
+      json: { tabId: "tab-1" },
       ...v10,
     });
-    const decoded = saved.status === 200 ? decodeBrowserAnnotateResult(saved.body) : null;
-    const discarded = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
+    const adaDraftAll = await call("POST", PAGE_COMMENTS_ROUTES.listAll, {
+      token: adaToken,
+      json: { agentId: "agent-ada", includeResolved: true },
+      ...v10,
+    });
+    const bobDraftList = await call("POST", PAGE_COMMENTS_ROUTES.list, {
       token: bobToken,
-      json: { tabId: "tab-1", save: false },
+      json: { tabId: "tab-1" },
       ...v10,
     });
     check(
-      "stop needs `save`; a saved set of comments gives its page and pins, which the client decoder takes, and a discarded one gives nothing",
-      noSave.status === 400 &&
-        isDeepStrictEqual(decoded, { page: ANNOTATE_PAGE, pins: [ANNOTATE_PINS[0]], image: null }) &&
-        isDeepStrictEqual(discarded.body, { page: null, pins: [], image: null }) &&
-        isDeepStrictEqual(
-          callsOf("stopAnnotate").map((args) => [args[0], args.at(-1)]),
-          [
-            ["tab-1", true],
-            ["tab-1", false],
-          ],
-        ),
-      [summary(noSave), summary(saved), summary(discarded)],
+      "a draft stays private to its author in list and list-all",
+      list(field(adaDraftList.body, "comments")).length === 0 &&
+        list(field(adaDraftAll.body, "comments")).every((item) => field(item, "id") !== commentId) &&
+        list(field(bobDraftList.body, "comments")).some((item) => field(item, "id") === commentId),
+      [summary(adaDraftList), summary(adaDraftAll), summary(bobDraftList)],
     );
-    annotatePinsNow = ANNOTATE_PINS;
-    annotateImage = annotateImageAtLimit();
-    const pictured = await call("POST", BROWSER_ANNOTATE_ROUTES.stop, {
-      token: bobToken,
-      json: { tabId: "tab-1", save: true },
+    const foreignEdit = await call("POST", PAGE_COMMENTS_ROUTES.update, {
+      token: adaToken,
+      json: { commentId, text: "Not mine." },
       ...v10,
     });
-    const picturedResult = pictured.status === 200 ? decodeBrowserAnnotateResult(pictured.body) : null;
+    check(
+      "another member cannot edit a comment that is not theirs",
+      errorIs(foreignEdit, 403, sourceText("error.backend.pageCommentAuthor")),
+      summary(foreignEdit),
+    );
+    const agentReply =
+      typeof commentId === "string"
+        ? await Effect.runPromise(pageComments.addReply(commentId, "agent", "I changed it."))
+        : null;
+    const replyId = agentReply?.replies[0]?.id ?? null;
+    const agentEdit = await call("POST", PAGE_COMMENTS_ROUTES.replyUpdate, {
+      token: bobToken,
+      json: { commentId, replyId, text: "Edit the agent." },
+      ...v10,
+    });
+    const agentRemove = await call("POST", PAGE_COMMENTS_ROUTES.replyRemove, {
+      token: bobToken,
+      json: { commentId, replyId },
+      ...v10,
+    });
+    check(
+      "an agent reply cannot be edited or removed alone",
+      errorIs(agentEdit, 403, sourceText("error.backend.pageCommentReplyAuthor")) &&
+        errorIs(agentRemove, 403, sourceText("error.backend.pageCommentReplyAuthor")),
+      [summary(agentEdit), summary(agentRemove)],
+    );
+    const replied = await call("POST", PAGE_COMMENTS_ROUTES.reply, {
+      token: bobToken,
+      json: { commentId, text: "Please do." },
+      ...v10,
+    });
+    const otherReplyId = replied.status === 200 ? field(replied.body, "replies", 1, "id") : null;
+    const foreignReplyEdit = await call("POST", PAGE_COMMENTS_ROUTES.replyUpdate, {
+      token: adaToken,
+      json: { commentId, replyId: otherReplyId, text: "Not mine." },
+      ...v10,
+    });
+    check(
+      "another member cannot edit the reply of a person",
+      errorIs(foreignReplyEdit, 403, sourceText("error.backend.pageCommentAuthor")),
+      summary(foreignReplyEdit),
+    );
+    const marked = await call("POST", PAGE_COMMENTS_ROUTES.markSent, {
+      token: bobToken,
+      json: { commentIds: [commentId], messageId: "message-1" },
+      ...v10,
+    });
+    const resolved = await call("POST", PAGE_COMMENTS_ROUTES.resolve, {
+      token: bobToken,
+      json: { commentId, resolved: true },
+      ...v10,
+    });
+    check(
+      "a member with access marks their draft sent and resolves the comment",
+      marked.status === 200 &&
+        isDeepStrictEqual(marked.body, {}) &&
+        resolved.status === 200 &&
+        field(resolved.body, "state") === "resolved",
+      [summary(marked), summary(resolved)],
+    );
+    const adaSentList = await call("POST", PAGE_COMMENTS_ROUTES.list, {
+      token: adaToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    check(
+      "a sent comment is visible to another member with access",
+      list(field(adaSentList.body, "comments")).some((item) => field(item, "id") === commentId),
+      summary(adaSentList),
+    );
+    const hover = await call("POST", PAGE_COMMENTS_ROUTES.hover, {
+      token: bobToken,
+      json: { tabId: "tab-1", x: 12, y: 34 },
+      ...v10,
+    });
+    const scroll = await call("POST", PAGE_COMMENTS_ROUTES.scroll, {
+      token: bobToken,
+      json: { tabId: "tab-1", commentId },
+      ...v10,
+    });
+    const seen = await call("POST", PAGE_COMMENTS_ROUTES.seen, {
+      token: bobToken,
+      json: { commentIds: [commentId] },
+      ...v10,
+    });
+    check(
+      "a member reads the comment under a page point, scrolls to it and marks it seen",
+      hover.status === 200 &&
+        field(hover.body, "commentId") === "comment-1" &&
+        scroll.status === 200 &&
+        seen.status === 200 &&
+        callsOf("hoverPageComment").length === 1 &&
+        callsOf("scrollToComment").length === 1,
+      [summary(hover), summary(scroll), summary(seen)],
+    );
+    annotateImage = annotateImageAtLimit();
+    const captured = await call("POST", PAGE_COMMENTS_ROUTES.capture, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const captureResult = captured.status === 200 ? decodePageCommentsCapture(captured.body) : null;
     check(
       "a picture at the 1,400,000 character limit passes over the route and the client decoder takes it",
-      picturedResult?.image?.length === BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS && picturedResult.image === annotateImage,
-      { status: pictured.status, image: picturedResult?.image?.length ?? null },
+      captureResult?.image?.length === PAGE_COMMENTS_MAX_IMAGE_CHARACTERS && captureResult.image === annotateImage,
+      { status: captured.status, image: captureResult?.image?.length ?? null },
     );
     annotateImage = null;
-    annotatePinsNow = ANNOTATE_PINS;
+    const all = await call("POST", PAGE_COMMENTS_ROUTES.listAll, {
+      token: bobToken,
+      json: { agentId: "agent-ada", includeResolved: true },
+      ...v10,
+    });
+    check(
+      "list-all gives the comments of an agent that the member may see",
+      all.status === 200 && list(field(all.body, "comments")).some((comment) => field(comment, "id") === commentId),
+      summary(all),
+    );
+    const stopped = await call("POST", PAGE_COMMENTS_ROUTES.stop, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    check(
+      "stop ends the mode",
+      stopped.status === 200 &&
+        isDeepStrictEqual(stopped.body, {}) &&
+        isDeepStrictEqual(callsOf("stopAnnotate").at(-1), [...held, false]),
+      summary(stopped),
+    );
+    const target = {
+      agentId: "agent-ada",
+      page: ANNOTATE_PAGE,
+      x: 1,
+      y: 2,
+      role: null,
+      name: null,
+      anchor: null,
+      authorMemberId: bobId,
+      authorName: "bob",
+    };
+    for (let index = 0; index < 199; index += 1)
+      await Effect.runPromise(pageComments.create(target, `Comment ${index}.`));
+    annotatePinsNow = [{ id: "pin-limit", x: 1, y: 2 }];
+    const atLimit = await call("POST", PAGE_COMMENTS_ROUTES.create, {
+      token: bobToken,
+      json: { tabId: "tab-1", pinId: "pin-limit", text: "One more." },
+      ...v10,
+    });
+    check(
+      "the limit of 200 comments for one page gives pageCommentLimit",
+      errorIs(atLimit, 409, sourceText("error.backend.pageCommentLimit")),
+      summary(atLimit),
+    );
+
+    accessLevels = { revision: 41, everyone: { "agent-ada": "view" }, roles: [] };
+    const viewStart = await call("POST", PAGE_COMMENTS_ROUTES.start, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    const viewCreate = await call("POST", PAGE_COMMENTS_ROUTES.create, {
+      token: bobToken,
+      json: { tabId: "tab-1", pinId: "pin-limit", text: "View only." },
+      ...v10,
+    });
+    const viewList = await call("POST", PAGE_COMMENTS_ROUTES.list, {
+      token: bobToken,
+      json: { tabId: "tab-1" },
+      ...v10,
+    });
+    check(
+      "a member with view access reads the comments but cannot start or create",
+      errorIs(viewStart, 403, sourceText("error.team.agentViewOnly")) &&
+        errorIs(viewCreate, 403, sourceText("error.team.agentViewOnly")) &&
+        viewList.status === 200,
+      [summary(viewStart), summary(viewCreate), summary(viewList)],
+    );
+    accessLevels = { revision: 42, everyone: {}, roles: [] };
+
+    const hiddenRoutes: [string, Json][] = [
+      [PAGE_COMMENTS_ROUTES.start, { tabId: "tab-private" }],
+      [PAGE_COMMENTS_ROUTES.state, { tabId: "tab-private" }],
+      [PAGE_COMMENTS_ROUTES.list, { tabId: "tab-private" }],
+      [PAGE_COMMENTS_ROUTES.create, { tabId: "tab-private", pinId: "pin-1", text: "Hidden." }],
+      [PAGE_COMMENTS_ROUTES.capture, { tabId: "tab-private" }],
+      [PAGE_COMMENTS_ROUTES.pinRemove, { tabId: "tab-private", pinId: "pin-1" }],
+      [PAGE_COMMENTS_ROUTES.scroll, { tabId: "tab-private", commentId: "comment-1" }],
+      [PAGE_COMMENTS_ROUTES.hover, { tabId: "tab-private", x: 1, y: 2 }],
+    ];
+    const hiddenReplies = await Promise.all(
+      hiddenRoutes.map(([route, json]) => call("POST", route, { token: bobToken, json, ...v10 })),
+    );
+    check(
+      "a hidden tab gets 404 on every tab route",
+      hiddenReplies.every((reply) => errorIs(reply, 404, sourceText("error.backend.browserTabNotFound"))),
+      hiddenReplies.map(summary),
+    );
+
+    const openCommentSocket = async (token: string, socketCapabilities: string[]) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}${TEAM_API_ROUTES.events}`, [
+        TEAM_PROTOCOL_V1_WEBSOCKET,
+        `openbot-token.${token}`,
+      ]);
+      const events: unknown[] = [];
+      socket.addEventListener("message", (message) => {
+        const value = JSON.parse(String(message.data));
+        if (isDynamicRecord(value) && value.type === "page-comments-changed") events.push(value);
+      });
+      await new Promise<void>((resolveOpen, reject) => {
+        socket.addEventListener("open", () => resolveOpen(), { once: true });
+        socket.addEventListener("error", () => reject(new Error("The page comment socket did not open.")), {
+          once: true,
+        });
+      });
+      socket.send(
+        JSON.stringify({ type: "agent-event-scope", includeConversations: false, capabilities: socketCapabilities }),
+      );
+      return { socket, events };
+    };
+    accessLevels = { revision: 43, everyone: { "agent-ada": "none" }, roles: [] };
+    const adaComments = await openCommentSocket(adaToken, [PAGE_COMMENTS_CAPABILITY]);
+    const bobComments = await openCommentSocket(bobToken, [PAGE_COMMENTS_CAPABILITY]);
+    const oldComments = await openCommentSocket(adaToken, ["browser-control"]);
+    const eventComment = await Effect.runPromise(
+      pageComments.create(
+        {
+          agentId: "agent-ada",
+          page: "https://shop.example/events",
+          x: 3,
+          y: 4,
+          role: null,
+          name: null,
+          anchor: null,
+          authorMemberId: adaId,
+          authorName: "Ada",
+        },
+        "Event comment.",
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    check(
+      "the page-comments-changed event reaches a member with access, not a blocked member or an old peer",
+      adaComments.events.length > 0 && bobComments.events.length === 0 && oldComments.events.length === 0,
+      {
+        comment: eventComment.id,
+        access: adaComments.events.length,
+        blocked: bobComments.events.length,
+        old: oldComments.events.length,
+      },
+    );
+    adaComments.socket.close();
+    bobComments.socket.close();
+    oldComments.socket.close();
+
+    const commentIdText = typeof commentId === "string" ? commentId : "";
+    const replyIdText = typeof replyId === "string" ? replyId : "";
+    const noAccessTabRoutes: [string, Json][] = [
+      [PAGE_COMMENTS_ROUTES.start, { tabId: "tab-1" }],
+      [PAGE_COMMENTS_ROUTES.state, { tabId: "tab-1" }],
+      [PAGE_COMMENTS_ROUTES.list, { tabId: "tab-1" }],
+      [PAGE_COMMENTS_ROUTES.create, { tabId: "tab-1", pinId: "pin-1", text: "No access." }],
+      [PAGE_COMMENTS_ROUTES.capture, { tabId: "tab-1" }],
+      [PAGE_COMMENTS_ROUTES.pinRemove, { tabId: "tab-1", pinId: "pin-1" }],
+      [PAGE_COMMENTS_ROUTES.scroll, { tabId: "tab-1", commentId: "comment-1" }],
+      [PAGE_COMMENTS_ROUTES.hover, { tabId: "tab-1", x: 1, y: 2 }],
+    ];
+    const noAccessCommentRoutes: [string, Json][] = [
+      [PAGE_COMMENTS_ROUTES.update, { commentId: commentIdText, text: "No access." }],
+      [PAGE_COMMENTS_ROUTES.remove, { commentId: commentIdText }],
+      [PAGE_COMMENTS_ROUTES.resolve, { commentId: commentIdText, resolved: true }],
+      [PAGE_COMMENTS_ROUTES.reply, { commentId: commentIdText, text: "No access." }],
+      [PAGE_COMMENTS_ROUTES.replyUpdate, { commentId: commentIdText, replyId: replyIdText, text: "No access." }],
+      [PAGE_COMMENTS_ROUTES.replyRemove, { commentId: commentIdText, replyId: replyIdText }],
+      [PAGE_COMMENTS_ROUTES.markSent, { commentIds: [commentIdText], messageId: "message-2" }],
+    ];
+    const noAccessReplies = await Promise.all([
+      ...noAccessTabRoutes.map(([route, json]) => call("POST", route, { token: bobToken, json, ...v10 })),
+      ...noAccessCommentRoutes.map(([route, json]) => call("POST", route, { token: bobToken, json, ...v10 })),
+    ]);
+    const noAccessListAll = await call("POST", PAGE_COMMENTS_ROUTES.listAll, {
+      token: bobToken,
+      json: { agentId: "agent-ada", includeResolved: true },
+      ...v10,
+    });
+    check(
+      "a member with no access gets 404 on every page comment route",
+      noAccessReplies.every((reply) => reply.status === 404) &&
+        errorIs(noAccessListAll, 404, sourceText("error.team.agentNotFound")),
+      [...noAccessReplies.map(summary), summary(noAccessListAll)],
+    );
+    accessLevels = { revision: 44, everyone: {}, roles: [] };
+
+    const missingComment = await call("POST", PAGE_COMMENTS_ROUTES.update, {
+      token: bobToken,
+      json: { commentId: "no-such-comment", text: "Missing." },
+      ...v10,
+    });
+    const foreignAgentComment = await Effect.runPromise(
+      pageComments.create(
+        {
+          agentId: "agent-pi",
+          page: ANNOTATE_PAGE,
+          x: 1,
+          y: 2,
+          role: null,
+          name: null,
+          anchor: null,
+          authorMemberId: bobId,
+          authorName: "Bob",
+        },
+        "Hidden agent.",
+      ),
+    );
+    const foreignComment = await call("POST", PAGE_COMMENTS_ROUTES.update, {
+      token: bobToken,
+      json: { commentId: foreignAgentComment.id, text: "Foreign." },
+      ...v10,
+    });
+    check(
+      "an unknown comment and a comment of an agent that the member cannot see get the same 404",
+      errorIs(missingComment, 404, sourceText("error.backend.pageCommentMissing")) &&
+        errorIs(foreignComment, 404, sourceText("error.backend.pageCommentMissing")),
+      [summary(missingComment), summary(foreignComment)],
+    );
+
+    const notMine = await call("POST", PAGE_COMMENTS_ROUTES.markSent, {
+      token: adaToken,
+      json: { commentIds: [commentIdText], messageId: "message-3" },
+      ...v10,
+    });
+    check(
+      "mark-sent refuses a draft of another member as a whole",
+      errorIs(notMine, 403, sourceText("error.backend.pageCommentAuthor")),
+      summary(notMine),
+    );
   }
 
   {

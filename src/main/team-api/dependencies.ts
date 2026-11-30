@@ -33,6 +33,7 @@ import type { ChannelService } from "../../backend/channel-service";
 import type { CrmPeopleOperations } from "../../backend/crm/crm-handle";
 import type { MailboxStore } from "../../backend/mailbox-store";
 import type { MessagingService } from "../../backend/messaging/messaging-service";
+import type { PageCommentOperations, PageCommentStore } from "../../backend/page-comments/page-comment-store";
 import type { RoutineFlowsHandle } from "../../backend/routine-flows/routine-flows";
 import type { SidebarLayoutStore } from "../../backend/sidebar-layout-store";
 import type { StorageUsageService } from "../../backend/storage-usage";
@@ -594,7 +595,19 @@ export type TeamApiBrowser = Pick<
   | "dispatchViewInput"
   | "copyViewSelection"
   | "answerViewDialog"
->;
+> &
+  Partial<
+    Pick<
+      BrowserHost,
+      | "annotatePage"
+      | "annotatePin"
+      | "pageCommentState"
+      | "hoverPageComment"
+      | "captureAnnotate"
+      | "scrollToComment"
+      | "markPageCommentsSeen"
+    >
+  >;
 export type TeamApiBrowserView = Pick<
   BrowserViewGateway,
   | "handlesUpgrade"
@@ -709,6 +722,7 @@ export interface TeamApiOptions {
   attachmentPreviews?: TeamApiAttachmentPreviews | undefined;
   browser: TeamApiBrowser;
   browserView?: TeamApiBrowserView | undefined;
+  pageComments?: (PageCommentOperations & Pick<PageCommentStore, "onChanged">) | undefined;
   remoteScreen?: TeamApiRemoteScreen | undefined;
   remoteControlAccess?: (() => RemoteControlAccess) | undefined;
   redeemCentralTicket?: (

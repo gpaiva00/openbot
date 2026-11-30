@@ -1,4 +1,5 @@
-import { BROWSER_ANNOTATE_MAX_PINS } from "@openbot/contracts/team-protocol/browser-annotate-v1";
+const BROWSER_ANNOTATE_MAX_PINS = 1;
+
 import type { AppTranslate } from "@openbot/i18n";
 import { Button, Input, MessageSquareText, Trash2, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";

@@ -146,6 +146,11 @@ When a user selects "Teach a task" and saves the recording, OpenBot sends the ag
 message with the steps in an attached text file: the host, path and title of each page, and the role and name of each control
 that the user clicked. The steps have no query, no typed text and no field value. A discarded
 recording is sent to nobody.
+A page comment draft stays private to its author until it is sent. Sent page comments, their replies
+and the author names are shared with each member who can see the agent and the browser tab, like the
+agent's chat. The author name is the member's name, else the username, else null; OpenBot never saves
+or sends an e-mail address as an author name. OpenBot keeps them on the computer that runs OpenBot and
+sends them to a member only through the Team API of that host.
 When a user comments on a page and sends the comments, OpenBot sends the agent's provider a message
 with an attached text file: the page address without the query and the hash, and for each comment its
 number, its comment id, the role and the name of the element, the text that the user wrote, and the

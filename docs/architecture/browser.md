@@ -310,10 +310,8 @@ phone. `bun scripts/browser-user-control-e2e.ts` covers the recording, and
 `bun run test:team-api-routes` covers the routes.
 
 "Comment on page" (composer `+` menu, the page menu and the comment button of the address row,
-`browser-annotate-v1`) puts numbered comments with notes on a page that a person shows the agent. It
-needs an agent and also `browser-user-control-v1`, and it is not in a channel and not on mobile. It
-is local only in this stage: on a remote server and in the web client the earlier bar and its flow
-stay as they are.
+`page-comments-v1`) puts numbered comments with notes on a page that a person shows the agent. It
+needs an agent and also `browser-user-control-v1`, and it is not in a channel and not on mobile. On a joined server the same mode uses `page-comments-v1`: a draft stays private to its author until it is sent, and the sent comments, replies and author names are shared with each member who can see the agent and the tab, like the agent's chat. The author name is the member's name, else the username, else null; an e-mail address is never saved. A member sees the comments of an agent only when the member has access to the agent and to the tab. The main renderer never gets the pins, the hover or the text of a remote member.
 For a local tab, the address row has a comment toggle with `aria-pressed` and a small chevron button
 before the page menu. An accent dot marks a page with unresolved comments. The toggle turns the mode
 on and off. The chevron button opens the comments panel in its own overlay view at the top right of
@@ -357,13 +355,12 @@ unsaved pin: a press elsewhere moves that pin and keeps its text. A press on a s
 `annotateChanged` with the comment id and adds no pin. The local change event and the local state
 answer give `pins` as the one unsaved pin, and `comments` as the saved comments that are on the page
 now. A hover on a saved marker reports `annotateHover` with its comment id, and a hover off the
-markers reports null. A remote holder has no hover read and no outline. The marker and the
+markers reports null. A remote holder reads a hover with the `hover` route, at most one read each 80 ms for a tab, and the host draws its outline in the streamed page. The marker and the
 hover outline are a closed shadow root with `aria-hidden` and no pointer events, drawn in the
 automation world, so the page's own world cannot read them. A marker is a speech pin: a circle with a
 square corner at its bottom left, and that corner is the pressed point. Its number stays inside. The
 marker and the outline use the agent's avatar head colour as the accent; the main process accepts
-only `#rrggbb` and uses blue for an invalid or missing colour. A remote holder keeps the present
-colours. The ink of the number and the rings follow the contrast rules in
+only `#rrggbb` and uses blue for an invalid or missing colour. A remote holder uses the accent of the agent, which the host knows. The ink of the number and the rings follow the contrast rules in
 `packages/brand/src/color-contrast.ts`. The number is the place in the unresolved list by created
 time. The markers and the outline show only while the mode is on. The pins end with the control of the tab and with a
 new path or a new document. Only the holder that started the comments can read the pins, remove the
@@ -372,7 +369,7 @@ unsaved pin, scroll to a comment and end the mode.
 The press also reads a `context` of at most 80 characters: the `aria-label` or the `aria-labelledby`
 text of the nearest landmark, section, dialog, form or figure, else the nearest heading before the
 element in the same section. It has no field value. The context stays on the live pin only; it is not
-saved and it does not go on the remote wire.
+saved. The `state` route gives it with the unsaved pin to the holder.
 
 The press also reads a stable anchor in the automation world: `{ selector, fx, fy }`. The selector
 is a path of `tag:nth-of-type` from the nearest ancestor with a unique id. an id counts only when it
@@ -411,8 +408,7 @@ shown secret, a tab without an owner agent, a page that is not http(s), and a pa
 than 2,048 characters. `annotatePin` reads the same target and keeps its check of the holder of the
 mode. The renderer never supplies the page, the agent or the point. The store holds at most 200
 comments for one agent and page and 50 replies for one comment, and it tells the main renderer the
-agent and the page of each change. A deleted agent deletes its comments and their replies. The rows
-stay on this computer; no Team API route reads them.
+agent and the page of each change. A deleted agent deletes its comments and their replies. The rows stay on this computer, and the Team API reads them only for the members who can see the agent and the tab. A draft is visible only to its author; the person at the host sees only drafts with no author. Sending needs the chat level on the agent and reading needs the view level. `mark-sent` accepts only the caller's own drafts. The wire carries no anchor and no stored x/y that a client does not need.
 
 The comment card over the page is one closed presentation: `compose` with the pin, its label and its
 text; `thread` with the comment, its number, the agent name and its send choice; `preview` with the
@@ -491,15 +487,16 @@ server or the tab, and closing the window end the local mode and give the contro
 ends it when the tab closes. When no agent browser call used the tab for 2
 seconds and its control session ended, the host takes the control again, restores the markers and the
 same unsaved pin when the document is the same, and emits `annotatePaused` with `paused: false`. It
-does not resume when the person turned the mode off or took another path. A remote holder does not
-pause. The host also closes a list card on a press on the page and emits `annotateListClosed`.
+does not resume when the person turned the mode off or took another path. A remote holder pauses and resumes the same way. The host also closes a list card on a press on the page and emits `annotateListClosed`.
 
-The routes stay `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`), `/pins`
-(`{ tabId }`, answers `{ pins }`), `/remove` (`{ tabId, pinId }`, answers `{ pins }`) and `/stop`
-(`{ tabId, save }`). The IPC endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin`,
-`stopAnnotate`, `captureAnnotate`, `scrollToAnnotateComment` and the events `annotateChanged`,
-`annotateHover`, `annotateEnded`, `annotatePaused` and `annotateListClosed` mirror them. The local IPC
-group `pageComments` also has `markSent`. `bun scripts/browser-user-control-e2e.ts` covers the
+The routes are `POST /v1/browser/comments/start`, `stop`, `state`, `list`, `list-all`, `create`,
+`update`, `remove`, `resolve`, `reply`, `reply-update`, `reply-remove`, `mark-sent`, `capture`,
+`pin-remove`, `scroll`, `hover` and `seen`, as `docs/architecture/servers.md` lists. The IPC
+endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin`, `stopAnnotate`,
+`captureAnnotate`, `scrollToAnnotateComment`, `hoverAnnotateComment` and the events
+`annotateChanged`, `annotateHover`, `annotateEnded`, `annotatePaused` and `annotateListClosed` mirror
+them. The local IPC group `pageComments` also has `markSent` and the remote branch of each call. The
+`page-comments-changed { agentId, page }` event tells a client that the list changed. `bun scripts/browser-user-control-e2e.ts` covers the
 comments, the pause and `captureAnnotate`, and `bun run test:team-api-routes` covers the routes.
 
 When the first read of a snapshot finds a loading marker that a person can see (`aria-busy="true"`,

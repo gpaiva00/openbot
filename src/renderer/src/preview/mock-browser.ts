@@ -131,6 +131,7 @@ export function createMockBrowser(
       return () => browserAnnotateEndedListeners.delete(listener);
     },
     scrollToAnnotateComment: async () => undefined,
+    hoverAnnotateComment: async () => null,
     listAnnotatePins: async (tabId) => clone(annotationPins.get(tabId) ?? []),
     listAnnotateState: async (tabId) => ({
       pins: clone(annotationPins.get(tabId) ?? []),

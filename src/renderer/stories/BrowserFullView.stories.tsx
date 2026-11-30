@@ -5,7 +5,9 @@ import type {
   BrowserLiveViewEvent,
   BrowserTab,
 } from "@openbot/contracts/ipc";
-import { BROWSER_ANNOTATE_MAX_PINS } from "@openbot/contracts/team-protocol/browser-annotate-v1";
+
+const BROWSER_ANNOTATE_MAX_PINS = 1;
+
 import { BrowserDock } from "@openbot/ui/features/browser/BrowserDock";
 import BrowserFullView from "@openbot/ui/features/browser/BrowserFullView";
 import type { BrowserViewRuntime } from "@openbot/ui/features/browser/BrowserLiveView";

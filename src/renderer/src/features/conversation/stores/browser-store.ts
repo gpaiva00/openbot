@@ -14,10 +14,10 @@ import type {
   PageComment,
 } from "@openbot/contracts/ipc";
 import { BROWSER_COMMENT_LIMITS } from "@openbot/contracts/ipc";
-import { BROWSER_ANNOTATE_CAPABILITY } from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import { BROWSER_TEACH_CAPABILITY } from "@openbot/contracts/team-protocol/browser-teach-v1";
 import { BROWSER_USER_CONTROL_CAPABILITY } from "@openbot/contracts/team-protocol/browser-user-control-v1";
 import { TEAM_BROWSER_NAVIGATION_CAPABILITY } from "@openbot/contracts/team-protocol/current";
+import { PAGE_COMMENTS_CAPABILITY } from "@openbot/contracts/team-protocol/page-comments-v1";
 import type { AppTextKey, AppTranslate } from "@openbot/i18n";
 import { classifyFailure } from "@openbot/telemetry";
 import { toast } from "@openbot/ui";
@@ -1151,7 +1151,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
   const canAnnotateBrowserPage = () =>
     browserInteractionAvailable() &&
     Boolean(deps.props.agent) &&
-    serverSupportsCapability(deps.props.server, BROWSER_ANNOTATE_CAPABILITY) &&
+    serverSupportsCapability(deps.props.server, PAGE_COMMENTS_CAPABILITY) &&
     serverSupportsCapability(deps.props.server, BROWSER_USER_CONTROL_CAPABILITY);
 
   const pageCommentCalls = () => conversationRuntime(deps.props).pageComments;

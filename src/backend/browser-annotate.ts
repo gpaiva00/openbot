@@ -1,9 +1,9 @@
 import type { BrowserAnnotatePin } from "@openbot/contracts/ipc";
-import { BROWSER_ANNOTATE_MAX_PINS } from "@openbot/contracts/team-protocol/browser-annotate-v1";
 
 export const ANNOTATE_TEXT_CHARACTERS = 120;
 export const BROWSER_ANNOTATE_MARKER_SIZE = 26;
 export const BROWSER_ANNOTATE_CONTEXT_CHARACTERS = 80;
+export const BROWSER_ANNOTATE_MAX_PINS = 20;
 
 export interface BrowserAnnotateRect {
   x: number;

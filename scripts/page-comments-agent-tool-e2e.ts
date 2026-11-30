@@ -244,7 +244,20 @@ try {
   const page = "https://shop.example/orders";
   const target = (agentId: string, text: string) =>
     Effect.runPromise(
-      pageComments.create({ agentId, page, x: 10, y: 20, role: "button", name: "Buy", anchor: null }, text),
+      pageComments.create(
+        {
+          agentId,
+          page,
+          x: 10,
+          y: 20,
+          role: "button",
+          name: "Buy",
+          anchor: null,
+          authorMemberId: null,
+          authorName: null,
+        },
+        text,
+      ),
     );
   const own = await target(agent.id, "Change the total.");
   const foreign = await target("another-agent", "Foreign comment.");

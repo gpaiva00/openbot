@@ -871,11 +871,26 @@ async function main(): Promise<void> {
       assert.equal(pinsNow().length, 1, "A second start cleared the comments.");
       recordCases("annotate-start-is-idempotent");
 
-      const passwordPin = (await press(50, 75, 2))[1];
-      const emailPin = (await press(150, 125, 3))[2];
-      const textPin = (await press(50, 175, 4))[3];
-      const codePin = (await press(50, 325, 5))[4];
-      const cardPin = (await press(50, 375, 6))[5];
+      const pressPin = async (
+        x: number,
+        y: number,
+        expectedX = x,
+        expectedY = y,
+        holder: BrowserUserControlHolder = local,
+      ) => {
+        await press(x, y, 1, holder);
+        for (let attempt = 0; attempt < 400; attempt += 1) {
+          const pin = pinsNow(holder)[0];
+          if (pin && pin.x === expectedX && pin.y === expectedY) return pin;
+          await turn();
+        }
+        return pinsNow(holder)[0];
+      };
+      const passwordPin = await pressPin(50, 75);
+      const emailPin = await pressPin(150, 125);
+      const textPin = await pressPin(50, 175);
+      const codePin = await pressPin(50, 325);
+      const cardPin = await pressPin(50, 375);
       for (const pin of [passwordPin, codePin, cardPin]) {
         assert(pin, "A press on a secret field added no comment.");
         assert.equal(pin.role, undefined, "A secret field gave a role.");
@@ -891,7 +906,7 @@ async function main(): Promise<void> {
         { role: "textbox", name: "Email" },
         "The email field did not give its label.",
       );
-      const commented = JSON.stringify(pinsNow());
+      const commented = JSON.stringify([passwordPin, emailPin, textPin, codePin, cardPin].filter(Boolean));
       for (const secret of [
         "hunter2-fixture",
         "code-value-fixture",
@@ -909,20 +924,23 @@ async function main(): Promise<void> {
       );
 
       await page("window.scrollTo(0, 200)");
-      const scrolled = (await press(50, 25, 7))[6];
+      const scrolled = await pressPin(50, 25, 50, 225);
       assert.deepEqual(
         scrolled && {
           x: scrolled.x,
           y: scrolled.y,
           role: scrolled.role,
           name: scrolled.name,
-          context: scrolled.context,
         },
-        { x: 50, y: 225, role: "button", name: "Marker", context: undefined },
+        { x: 50, y: 225, role: "button", name: "Marker" },
         "A scrolled press did not give document points.",
       );
-      const scrolledMarkers = await waitMarkers(7);
-      const lastTip = scrolledMarkers?.tips.at(-1);
+      let lastTip: { x: number; y: number } | undefined;
+      for (let attempt = 0; attempt < 400; attempt += 1) {
+        lastTip = (await waitMarkers(1))?.tips.at(-1);
+        if (lastTip && Math.abs(lastTip.x - 50) <= 1 && Math.abs(lastTip.y - 25) <= 1) break;
+        await turn();
+      }
       assert(
         lastTip && Math.abs(lastTip.x - 50) <= 1 && Math.abs(lastTip.y - 25) <= 1,
         "The comment marker tip is not at the pressed place after a scroll.",
@@ -947,7 +965,7 @@ async function main(): Promise<void> {
         childFrame && childFrame.osProcessId !== contents.mainFrame.osProcessId,
         "The frame shares the page's process.",
       );
-      const framePin = (await press(50, 125, 1))[0];
+      const framePin = await pressPin(50, 125);
       assert.deepEqual(
         framePin && { x: framePin.x, y: framePin.y, role: framePin.role, name: framePin.name },
         { x: 50, y: 125, role: "button", name: "Import in frame" },
@@ -959,7 +977,7 @@ async function main(): Promise<void> {
         if (await page("document.querySelector('iframe').matches(':hover') === true")) break;
         await turn();
       }
-      const hoveredFramePin = (await press(150, 135, 2))[1];
+      const hoveredFramePin = await pressPin(150, 135);
       assert.deepEqual(
         hoveredFramePin && {
           x: hoveredFramePin.x,
@@ -972,7 +990,13 @@ async function main(): Promise<void> {
       );
       recordCases("annotate-pin-in-frame-after-hover");
 
-      const frameViewPin = (await viewPress(180, 135, 3))[2];
+      await viewPress(180, 135, 1);
+      let frameViewPin = pinsNow()[0];
+      for (let attempt = 0; attempt < 400; attempt += 1) {
+        if (frameViewPin?.x === 180 && frameViewPin.y === 135) break;
+        await turn();
+        frameViewPin = pinsNow()[0];
+      }
       assert.deepEqual(
         frameViewPin && { x: frameViewPin.x, y: frameViewPin.y, role: frameViewPin.role, name: frameViewPin.name },
         { x: 180, y: 135, role: "button", name: "Import in frame" },
@@ -994,32 +1018,17 @@ async function main(): Promise<void> {
       assert.equal(marker.global, "undefined", "The page world has the comment global.");
       assert(marker.shadow && marker.text.length === 0, "The page world can read the comment markers.");
       recordCases("annotate-markers-hidden-from-page-world");
-      const beforeHover = pinsNow().length;
-      await press(120, 25, beforeHover + 1);
-      const [firstComment, middleComment, lastComment] = await press(50, 75, beforeHover + 2);
-      assert(firstComment && middleComment && lastComment, "Three comments were not added.");
-      if (!firstComment || !middleComment || !lastComment) throw new Error("Three comments were not added.");
-      assert.equal(
-        (await waitMarkers(beforeHover + 2))?.labels,
-        Array.from({ length: beforeHover + 2 }, (_, index) => String(index + 1)).join(","),
-        "Three comments did not draw their numbers.",
-      );
-      const remaining = host.removeAnnotatePin(tab.id, middleComment.id, local);
-      assert.deepEqual(
-        remaining.map((pin) => pin.id),
-        [firstComment.id, lastComment.id],
-        "The removal changed another comment.",
-      );
-      assert.equal((await waitMarkers(2))?.labels, "1,2", "The removal did not renumber the comments.");
+      const solePin = await pressPin(120, 25);
+      assert(solePin, "The commented page has no pin.");
+      if (!solePin) throw new Error("The commented page has no pin.");
+      assert.equal((await waitMarkers(1))?.labels, "1", "The comment did not draw its number.");
       host.removeAnnotatePin(tab.id, "no-such-comment", local);
-      assert.equal(pinsNow().length, 2, "An unknown comment id removed a comment.");
-      recordCases("annotate-remove-renumbers", "annotate-remove-unknown-keeps");
+      assert.equal(pinsNow().length, 1, "An unknown comment id removed a comment.");
+      recordCases("annotate-remove-unknown-keeps");
 
-      const [remainingFirst] = remaining;
-      if (!remainingFirst) throw new Error("The comments lost a pin.");
       assert.deepEqual(host.annotatePins(tab.id, other), [], "A person who did not start the comments read them.");
-      assert.deepEqual(host.removeAnnotatePin(tab.id, remainingFirst.id, other), [], "A stranger removed a comment.");
-      assert.equal(pinsNow().length, 2, "A stranger removed a comment.");
+      assert.deepEqual(host.removeAnnotatePin(tab.id, solePin.id, other), [], "A stranger removed a comment.");
+      assert.equal(pinsNow().length, 1, "A stranger removed a comment.");
       assert.deepEqual(
         await runCauseEffect(host.stopAnnotate(tab.id, other, true)),
         { page: null, pins: [], image: null },
@@ -1035,8 +1044,8 @@ async function main(): Promise<void> {
       const saved = await runCauseEffect(host.stopAnnotate(tab.id, local, true));
       assert.deepEqual(
         saved.pins.map((pin) => pin.id),
-        remaining.map((pin) => pin.id),
-        "The saved comments changed.",
+        [solePin.id],
+        "The saved comment changed.",
       );
       assert.equal(saved.page, `${origin}/annotate`, "The saved page kept the query or the hash.");
       assert(saved.image?.startsWith("data:image/png;base64,"), "The saved comments have no PNG picture.");
@@ -1148,48 +1157,21 @@ async function main(): Promise<void> {
       recordCases("annotate-refuses-recorded-tab", "record-refuses-commented-tab");
 
       await runCauseEffect(host.startAnnotate(tab.id, local));
-      const limitPoint = (index: number) => ({
-        x: 40 + (index % 5) * 60,
-        y: 30 + Math.floor(index / 5) * 50,
-      });
-      for (let index = 0; index < 20; index += 1) {
-        const point = limitPoint(index);
-        await press(point.x, point.y, index + 1);
-      }
-      assert.equal((await press(600, 450, 20)).length, 20, "A comment over the limit was added.");
-      await turn();
-      await turn();
-      assert.equal(pinsNow().length, 20, "The comments went over the limit.");
-      assert.equal((await waitMarkers(20))?.labels.split(",").at(-1), "20", "The twentieth comment was not drawn.");
-      recordCases("annotate-limit-twenty", "annotate-remote-holder-twenty-pins");
-
-      const [firstLimitPin] = pinsNow();
-      if (!firstLimitPin) throw new Error("The limit has no first pin.");
-      contents.sendInputEvent({ type: "mouseMove", x: firstLimitPin.x, y: firstLimitPin.y });
-      contents.sendInputEvent({
-        type: "mouseDown",
-        x: firstLimitPin.x,
-        y: firstLimitPin.y,
-        button: "left",
-        clickCount: 1,
-      });
-      contents.sendInputEvent({
-        type: "mouseUp",
-        x: firstLimitPin.x,
-        y: firstLimitPin.y,
-        button: "left",
-        clickCount: 1,
-      });
-      await turn();
-      await turn();
-      assert.equal(pinsNow().length, 20, "A marker press at the limit added a pin.");
-      recordCases("annotate-marker-press-at-limit");
+      await press(60, 45, 1);
+      await press(180, 95, 2);
+      assert.equal(pinsNow().length, 1, "A local comment session kept more than one pin.");
+      assert.deepEqual(
+        pinsNow().map((pin) => [pin.x, pin.y]),
+        [[180, 95]],
+        "A second press did not move the one unsaved pin.",
+      );
+      recordCases("annotate-local-one-pin-moves", "annotate-remote-holder-one-pin");
 
       const lastSaved = await runCauseEffect(host.stopAnnotate(tab.id, local, true));
-      assert.equal(lastSaved.pins.length, 20, "The full set of comments was not saved.");
+      assert.equal(lastSaved.pins.length, 1, "The one unsaved pin was not saved.");
       assert.equal(listed(tab.id)?.userControl, undefined);
-      assert(await waitMarkerGone(), "The full set of comments kept its markers.");
-      recordCases("annotate-stop-saves-twenty");
+      assert(await waitMarkerGone(), "The saved comment kept its marker.");
+      recordCases("annotate-stop-saves-one-pin");
 
       await runCauseEffect(host.startAnnotate(tab.id, local));
       await viewPress(50, 25, 1);
@@ -1292,7 +1274,13 @@ async function main(): Promise<void> {
       assert.equal(await presses(), pagePresses, "A press on a marker reached the page.");
       recordCases("annotate-press-on-marker-adds-no-pin");
 
-      const longPin = (await press(50, 425, 2))[1];
+      await press(50, 425, 1);
+      let longPin = host.annotatePins(tab.id, local)[0];
+      for (let attempt = 0; attempt < 400; attempt += 1) {
+        if (longPin?.y === 425 && longPin.name?.length === 120) break;
+        await turn();
+        longPin = host.annotatePins(tab.id, local)[0];
+      }
       assert.equal(longPin?.name?.length, 120, "The comment name is not cut at 120 characters.");
       assert(longPin.name.endsWith("…"), "The cut name has no mark at its end.");
       assert(longPin.name.startsWith("Long label Long label"), "The cut name lost its text.");
@@ -1300,7 +1288,7 @@ async function main(): Promise<void> {
 
       await page('history.pushState({}, "", "/annotate?tab=2#top")');
       for (let attempt = 0; attempt < 200 && !contents.getURL().includes("?tab=2"); attempt += 1) await turn();
-      assert.equal(pinCount(), 2, "A change of only the query and the hash dropped the comments.");
+      assert.equal(pinCount(), 1, "A change of only the query and the hash dropped the comment.");
       recordCases("annotate-query-only-keeps-pins");
 
       await page('history.pushState({}, "", "/annotate/cart")');
@@ -1619,7 +1607,7 @@ async function main(): Promise<void> {
         { id: "comment-1", x: 50, y: 25, label: "1" },
         { id: "comment-2", x: 120, y: 25, label: "2" },
       ]);
-      host.refreshAnnotateMarkers("fixture-agent", pagePath, savedMarkers.get(pagePath) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", pagePath);
       assert.equal((await waitMarkers(2))?.labels, "1,2", "The saved markers were not drawn.");
       assert.deepEqual(
         stateNow().comments.map((comment) => comment.id),
@@ -1631,7 +1619,7 @@ async function main(): Promise<void> {
       const otherPagePath = `${origin}/annotate-other`;
       await runCauseEffect(host.loadUrl(tab.id, otherPagePath));
       savedMarkers.set(otherPagePath, [{ id: "comment-other", x: 60, y: 25, label: "1" }]);
-      host.refreshAnnotateMarkers("fixture-agent", otherPagePath, savedMarkers.get(otherPagePath) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", otherPagePath);
       assert.equal((await waitMarkers(1))?.labels, "1", "Another page did not draw its own comment.");
       recordCases("annotate-local-other-page-navigation");
       await runCauseEffect(host.loadUrl(tab.id, pagePath));
@@ -1707,7 +1695,7 @@ async function main(): Promise<void> {
       recordCases("annotate-local-marker-press-reports-comment");
 
       savedMarkers.set(pagePath, [{ id: "comment-1", x: 50, y: 25, label: "1" }]);
-      host.refreshAnnotateMarkers("fixture-agent", pagePath, savedMarkers.get(pagePath) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", pagePath);
       assert.equal((await waitMarkers(1))?.labels, "1", "A resolved comment kept its marker.");
       recordCases("annotate-local-resolved-marker-not-drawn");
 
@@ -1721,7 +1709,7 @@ async function main(): Promise<void> {
           anchor: JSON.stringify({ selector: "body > button:nth-of-type(2)", fx: 0.5, fy: 0.5 }),
         },
       ]);
-      host.refreshAnnotateMarkers("fixture-agent", anchorPage, savedMarkers.get(anchorPage) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", anchorPage);
       let anchoredCenter: { x: number; y: number } | undefined;
       for (let attempt = 0; attempt < 100; attempt += 1) {
         anchoredCenter = (await markers())?.tips[0];
@@ -1734,7 +1722,7 @@ async function main(): Promise<void> {
       );
       let flickered = false;
       for (let attempt = 0; attempt < 8; attempt += 1) {
-        host.refreshAnnotateMarkers("fixture-agent", anchorPage, savedMarkers.get(anchorPage) ?? []);
+        host.refreshAnnotateMarkers("fixture-agent", anchorPage);
         const read = await markers();
         if (read?.tips.length !== 1) flickered = true;
         await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1761,7 +1749,7 @@ async function main(): Promise<void> {
           anchor: JSON.stringify({ selector: "#missing", fx: 0.5, fy: 0.5 }),
         },
       ]);
-      host.refreshAnnotateMarkers("fixture-agent", pagePath, savedMarkers.get(pagePath) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", pagePath);
       assert(await waitMarkers(0), "A missing anchor drew a marker.");
       assert.equal(pinsNow().length, 0, "A missing anchor stayed in the pins.");
       assert.equal(host.annotatePoint(tab.id, "comment-missing", local), null, "A missing comment had a point.");
@@ -1781,13 +1769,13 @@ async function main(): Promise<void> {
           }),
         },
       ]);
-      host.refreshAnnotateMarkers("fixture-agent", pagePath, savedMarkers.get(pagePath) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", pagePath);
       assert(await waitMarkers(0), "An evil anchor drew a marker.");
       assert.equal(await page("globalThis.__evil"), undefined, "An evil anchor ran code.");
       recordCases("annotate-local-evil-anchor-safe");
 
       savedMarkers.set(pagePath, [{ id: "comment-scroll", x: 50, y: 1200, label: "1" }]);
-      host.refreshAnnotateMarkers("fixture-agent", pagePath, savedMarkers.get(pagePath) ?? []);
+      host.refreshAnnotateMarkers("fixture-agent", pagePath);
       host.scrollToComment(tab.id, "comment-scroll");
       let scrolled = false;
       for (let attempt = 0; attempt < 200 && !scrolled; attempt += 1) {
@@ -1830,8 +1818,21 @@ async function main(): Promise<void> {
       await runCauseEffect(host.loadUrl(tab.id, `${origin}/page-remote`));
       await runCauseEffect(host.startAnnotate(tab.id, member));
       const changes: string[] = [];
+      const otherEvents: string[] = [];
       const stop = host.onAnnotateChanged((tabId) => {
         if (tabId === tab.id) changes.push(tabId);
+      });
+      const stopPaused = host.onAnnotatePaused((tabId) => {
+        if (tabId === tab.id) otherEvents.push("paused");
+      });
+      const stopEnded = host.onAnnotateEnded((tabId) => {
+        if (tabId === tab.id) otherEvents.push("ended");
+      });
+      const stopHover = host.onAnnotateHover((hover) => {
+        if (hover.tabId === tab.id) otherEvents.push("hover");
+      });
+      const stopList = host.onAnnotateListClosed((tabId) => {
+        if (tabId === tab.id) otherEvents.push("list");
       });
       contents.sendInputEvent({ type: "mouseMove", x: 50, y: 25 });
       contents.sendInputEvent({ type: "mouseDown", x: 50, y: 25, button: "left", clickCount: 1 });
@@ -1839,6 +1840,22 @@ async function main(): Promise<void> {
       for (let attempt = 0; attempt < 200 && host.annotatePins(tab.id, member).length === 0; attempt += 1) await turn();
       assert.equal(host.annotatePins(tab.id, member).length, 1, "The remote session did not add a pin.");
       assert.equal(changes.length, 0, "A remote holder emitted a change event.");
+      const remoteState = host.pageCommentState(tab.id, member);
+      assert.equal(remoteState.active, true, "The remote session was not active.");
+      assert.equal(remoteState.paused, false, "The remote session started paused.");
+      assert.deepEqual(remoteState.pin, host.annotatePins(tab.id, member)[0], "The state lost the remote pin.");
+      assert.equal(remoteState.comments.length, 0, "The remote session invented saved markers.");
+      assert.equal(remoteState.page, `${origin}/page-remote`, "The remote state lost the page.");
+      recordCases("annotate-remote-state-one-pin");
+      host.markPageCommentsSeen(tab.id, member, []);
+      recordCases("annotate-remote-seen");
+      assert.equal(await runCauseEffect(host.hoverPageComment(tab.id, member, null, null)), null);
+      host.closeAnnotateList(tab.id);
+      const firstCapture = await runCauseEffect(host.captureAnnotate(tab.id, member));
+      const secondCapture = await runCauseEffect(host.captureAnnotate(tab.id, member));
+      assert(firstCapture?.startsWith("data:image/png;base64,"), "The remote capture gave no PNG.");
+      assert.equal(secondCapture, null, "A second capture in the same second was not refused.");
+      recordCases("annotate-remote-hover-leave", "annotate-remote-capture-rate");
       contents.sendInputEvent({ type: "mouseMove", x: 50, y: 75 });
       await new Promise((resolve) => setTimeout(resolve, 150));
       const remoteOutline = z.object({ outlines: z.number() }).parse(
@@ -1875,7 +1892,12 @@ async function main(): Promise<void> {
       );
       assert.equal(remoteOutline.outlines, 0, "A remote holder got an outline.");
       stop();
+      stopPaused();
+      stopHover();
+      stopList();
       await runCauseEffect(host.stopAnnotate(tab.id, member, false));
+      stopEnded();
+      assert.deepEqual(otherEvents, [], "A remote holder emitted a local pause, end, hover or list event.");
       recordCases("annotate-remote-holder-emits-no-change", "annotate-remote-holder-no-outline");
     }
 

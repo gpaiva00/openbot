@@ -57,6 +57,7 @@ export const messages = defineMessages("error.backend", {
   "error.backend.pageCommentMissing": "This comment no longer exists.",
   "error.backend.pageCommentLimit": "This page has the most comments it can have. Remove one to add another.",
   "error.backend.pageCommentReplyLimit": "This comment has the most replies it can have.",
+  "error.backend.pageCommentAuthor": "Only your own comment can change.",
   "error.backend.pageCommentReplyAuthor": "Only your own reply can change.",
   "error.backend.browserUserControlUnsupported": "This remote host does not support taking control of a browser tab.",
   "error.backend.browserSignInUnsupported": "This remote host cannot take a sign-in from this computer.",

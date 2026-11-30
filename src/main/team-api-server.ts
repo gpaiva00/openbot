@@ -270,6 +270,7 @@ import { MODEL_VISIBILITY_KEPT_CAPABILITY } from "@openbot/contracts/team-protoc
 import { TEAM_NEAR_PAYMENT_CAPABILITY, withNearPayments } from "@openbot/contracts/team-protocol/near-payment-v1";
 import { type OptionalTeamEvent, optionalTeamEvent } from "@openbot/contracts/team-protocol/optional-events";
 import { OWNER_TRANSFER_CAPABILITY } from "@openbot/contracts/team-protocol/owner-transfer-v1";
+import { PAGE_COMMENTS_CAPABILITY } from "@openbot/contracts/team-protocol/page-comments-v1";
 import { PLUGIN_CATALOG_CAPABILITY } from "@openbot/contracts/team-protocol/plugin-catalog-v1";
 import {
   TEAM_PROMPT_DETAIL_CAPABILITY,
@@ -734,6 +735,7 @@ export class TeamApiServer {
   #agentListener: ((event: AgentEvent, memberId?: string) => void) | null = null;
   #sidebarLayoutListener: ((layout: SidebarLayoutSnapshot) => void) | null = null;
   #stopAgentAccessListener: (() => void) | null = null;
+  #stopPageCommentsListener: (() => void) | null = null;
   #stopMachineAlertListener: (() => void) | null = null;
   #stopLiveVoiceListener: (() => void) | null = null;
   #stopClientBrowserListener: (() => void) | null = null;
@@ -869,6 +871,10 @@ export class TeamApiServer {
     this.#options.agents.on("event", this.#agentListener);
     this.#sidebarLayoutListener = (layout) => this.#broadcastAgentEvent({ type: "sidebar-layout-changed", layout });
     this.#options.sidebarLayout.on("changed", this.#sidebarLayoutListener);
+    this.#stopPageCommentsListener =
+      this.#options.pageComments?.onChanged((agentId, page) =>
+        this.#broadcastAgentEvent({ type: "page-comments-changed", agentId, page }),
+      ) ?? null;
     this.#stopAgentAccessListener = this.#options.agentAccess?.subscribe(() => this.agentAccessChanged()) ?? null;
     this.#stopMachineAlertListener =
       this.#options.machine?.subscribe((memberId, event) => {
@@ -908,6 +914,8 @@ export class TeamApiServer {
     this.#sidebarLayoutListener = null;
     this.#stopAgentAccessListener?.();
     this.#stopAgentAccessListener = null;
+    this.#stopPageCommentsListener?.();
+    this.#stopPageCommentsListener = null;
     this.#stopMachineAlertListener?.();
     this.#stopMachineAlertListener = null;
     this.#stopLiveVoiceListener?.();
@@ -1737,7 +1745,13 @@ export class TeamApiServer {
     return routeBrowser(context, {
       browser: this.#options.browser,
       ...(browserView === undefined ? {} : { browserView }),
+      ...(this.#options.pageComments === undefined ? {} : { pageComments: this.#options.pageComments }),
       blockedAgentIds: () => this.#blockedAgentIds(context.member),
+      hiddenAgentIds: () =>
+        new Set([
+          ...this.hiddenAgentIds(context.protocol, context.capabilities, context.member),
+          ...(this.#options.hiddenAgents?.listHiddenAgents().agents.map((agent) => agent.agentId) ?? []),
+        ]),
     });
   }
 
@@ -3697,6 +3711,7 @@ function eventCapability(event: AgentEvent): TeamCurrentCapability | null {
   if (event.type === "agent-access-changed") return AGENT_ACCESS_CAPABILITY;
   if (event.type === "browser-user-control-changed") return BROWSER_USER_CONTROL_CAPABILITY;
   if (event.type === "browser-page-state-changed") return BROWSER_PAGE_STATE_CAPABILITY;
+  if (event.type === "page-comments-changed") return PAGE_COMMENTS_CAPABILITY;
   if (event.type === "browser-permissions-changed") return BROWSER_PERMISSIONS_CAPABILITY;
   if (event.type === "browser-http-sign-in-changed") return BROWSER_HTTP_SIGN_IN_CAPABILITY;
   if (

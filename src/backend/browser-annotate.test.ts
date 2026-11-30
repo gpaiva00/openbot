@@ -1,10 +1,10 @@
-import { BROWSER_ANNOTATE_MAX_PINS } from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import { describe, expect, it } from "vitest";
 import {
   ANNOTATE_TEXT_CHARACTERS,
   addAnnotatePin,
   annotatePagePathChanged,
   annotatePageUrl,
+  BROWSER_ANNOTATE_MAX_PINS,
   withoutAnnotatePin,
 } from "./browser-annotate";
 import { stepText } from "./user-browsing-log";

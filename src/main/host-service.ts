@@ -193,6 +193,7 @@ interface HostServiceOptions {
   mailbox: ForwardedApiOptions["mailbox"];
   attachmentPreviews?: ForwardedApiOptions["attachmentPreviews"];
   browser: ForwardedApiOptions["browser"];
+  pageComments?: ForwardedApiOptions["pageComments"];
   chat?: TeamChatStore;
   localDevelopmentHost?: boolean;
   passwordOwner?: boolean;
@@ -533,6 +534,7 @@ export class HostService extends EventEmitter<HostEvents> {
       ...(options.serverAudit === undefined ? {} : { serverAudit: options.serverAudit }),
       ...(options.agentTasks === undefined ? {} : { agentTasks: options.agentTasks }),
       ...(options.browserProfiles === undefined ? {} : { browserProfiles: options.browserProfiles }),
+      ...(options.pageComments === undefined ? {} : { pageComments: options.pageComments }),
       admin: {
         ...options.admin,
         identity: { updateIdentity: (input) => this.updateIdentity(input).pipe(Effect.asVoid) },

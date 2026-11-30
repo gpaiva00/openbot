@@ -95,11 +95,16 @@ export interface BrowserAnnotateResult {
 
 export interface BrowserAnnotateComment {
   id: string;
+  x?: number;
+  y?: number;
 }
 
 export interface BrowserAnnotateState {
   pins: BrowserAnnotatePin[];
   comments: BrowserAnnotateComment[];
+  active?: boolean;
+  paused?: boolean;
+  page?: string | null;
 }
 
 export interface BrowserAnnotateChange {
@@ -147,6 +152,12 @@ export interface BrowserAnnotateHover {
 export interface BrowserAnnotateScrollInput {
   tabId: string;
   commentId: string;
+}
+
+export interface BrowserAnnotateHoverInput {
+  tabId: string;
+  x: number | null;
+  y: number | null;
 }
 
 export type BrowserImageMode = "auto" | "always" | "never";

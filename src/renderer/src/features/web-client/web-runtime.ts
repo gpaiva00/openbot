@@ -15,6 +15,7 @@ import type {
   AgentWaitsSnapshot,
   AttachmentSummary,
   AvatarImageInput,
+  BrowserAnnotateHoverInput,
   BrowserAnnotatePin,
   BrowserAnnotateRemoveInput,
   BrowserAnnotateResult,
@@ -49,6 +50,16 @@ import type {
   InvitePreview,
   LocalBrowserSecretResponse,
   MediaApprovalRead,
+  PageComment,
+  PageCommentListAllInput,
+  PageCommentListAllResult,
+  PageCommentMarkSentInput,
+  PageCommentRemoveInput,
+  PageCommentRemoveReplyInput,
+  PageCommentReplyInput,
+  PageCommentResolveInput,
+  PageCommentUpdateReplyInput,
+  PageCommentUpdateTextInput,
   PinnedMessagesSnapshot,
   ProviderModelSourceEntry,
   QueueSnapshot,
@@ -141,12 +152,6 @@ import {
   decodeAgentWaitsResponse,
 } from "@openbot/contracts/team-protocol/agent-waits-v1";
 import {
-  BROWSER_ANNOTATE_CAPABILITY,
-  BROWSER_ANNOTATE_ROUTES,
-  decodeBrowserAnnotatePins,
-  decodeBrowserAnnotateResult,
-} from "@openbot/contracts/team-protocol/browser-annotate-v1";
-import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
   decodeBrowserHttpSignInSnapshot,
@@ -223,6 +228,17 @@ import {
   MODEL_VISIBILITY_CAPABILITY,
   MODEL_VISIBILITY_ROUTES,
 } from "@openbot/contracts/team-protocol/model-visibility-v1";
+import {
+  decodePageCommentsCapture,
+  decodePageCommentsComment,
+  decodePageCommentsHover,
+  decodePageCommentsList,
+  decodePageCommentsListAll,
+  decodePageCommentsState,
+  PAGE_COMMENTS_CAPABILITY,
+  PAGE_COMMENTS_ROUTES,
+  type PageCommentsWireComment,
+} from "@openbot/contracts/team-protocol/page-comments-v1";
 import {
   decodePendingApprovalResponse,
   PENDING_APPROVAL_CAPABILITY,
@@ -399,6 +415,22 @@ export interface WebWorkspaceRuntime {
   listBrowserAnnotatePins(tabId: string): Promise<BrowserAnnotatePin[]>;
   removeBrowserAnnotatePin(input: BrowserAnnotateRemoveInput): Promise<BrowserAnnotatePin[]>;
   stopBrowserAnnotate(input: BrowserAnnotateStopInput): Promise<BrowserAnnotateResult>;
+  captureBrowserAnnotate(tabId: string): Promise<string | null>;
+  hoverBrowserAnnotate(input: BrowserAnnotateHoverInput): Promise<string | null>;
+  seenBrowserAnnotateComment(commentIds: string[]): Promise<void>;
+  scrollBrowserAnnotateComment(tabId: string, commentId: string): Promise<void>;
+  pageComments: {
+    create(input: { tabId: string; pinId: string; text: string }): Promise<PageComment>;
+    list(tabId: string): Promise<PageComment[]>;
+    listAll(input: PageCommentListAllInput): Promise<PageCommentListAllResult>;
+    updateText(input: PageCommentUpdateTextInput): Promise<PageComment>;
+    updateReply(input: PageCommentUpdateReplyInput): Promise<PageComment>;
+    removeReply(input: PageCommentRemoveReplyInput): Promise<PageComment>;
+    remove(input: PageCommentRemoveInput): Promise<void>;
+    resolve(input: PageCommentResolveInput): Promise<PageComment>;
+    reply(input: PageCommentReplyInput): Promise<PageComment>;
+    markSent(input: PageCommentMarkSentInput): Promise<void>;
+  };
   respondToBrowserSecret?: (input: LocalBrowserSecretResponse) => Promise<void>;
   getSidebarLayout?: () => Promise<SidebarLayoutSnapshot>;
   mutateSidebarLayout?: (action: SidebarLayoutAction) => Promise<SidebarLayoutSnapshot>;
@@ -1272,6 +1304,32 @@ export function createWebWorkspaceRuntime(
       throw error;
     }
   }
+  const annotateRequest = async (route: string, body: TeamProtocolV2Json): Promise<TeamProtocolV2Json> => {
+    if (!capabilities.includes(PAGE_COMMENTS_CAPABILITY))
+      throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
+    return (await request("POST", route, body)) ?? null;
+  };
+  const decodeComment = (value: unknown): PageComment => pageCommentFromWire(decodePageCommentsComment(value));
+  const pageCommentFromWire = (comment: PageCommentsWireComment): PageComment => ({
+    id: comment.id,
+    agentId: comment.agentId,
+    page: comment.page,
+    x: comment.x,
+    y: comment.y,
+    role: comment.role,
+    name: comment.name,
+    anchor: null,
+    text: comment.text,
+    state: comment.state,
+    messageId: comment.messageId,
+    authorMemberId: comment.authorMemberId,
+    authorName: comment.authorName,
+    createdAt: comment.createdAt,
+    updatedAt: comment.updatedAt,
+    editedAt: comment.editedAt,
+    replies: comment.replies,
+  });
+
   return {
     admin,
     ...(hosts ? { hosts } : {}),
@@ -1391,28 +1449,72 @@ export function createWebWorkspaceRuntime(
       );
     },
     async startBrowserAnnotate(tabId) {
-      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
-        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
-      await request("POST", BROWSER_ANNOTATE_ROUTES.start, { tabId });
+      await annotateRequest(PAGE_COMMENTS_ROUTES.start, { tabId });
     },
     async listBrowserAnnotatePins(tabId) {
-      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
-        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
-      return decodeBrowserAnnotatePins(await request("POST", BROWSER_ANNOTATE_ROUTES.pins, { tabId }));
+      const state = decodePageCommentsState(await annotateRequest(PAGE_COMMENTS_ROUTES.state, { tabId }));
+      return state.pin ? [state.pin] : [];
     },
     async removeBrowserAnnotatePin(input) {
-      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
-        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
-      return decodeBrowserAnnotatePins(
-        await request("POST", BROWSER_ANNOTATE_ROUTES.remove, { tabId: input.tabId, pinId: input.pinId }),
-      );
+      await annotateRequest(PAGE_COMMENTS_ROUTES.pinRemove, { tabId: input.tabId, pinId: input.pinId });
+      const state = decodePageCommentsState(await annotateRequest(PAGE_COMMENTS_ROUTES.state, { tabId: input.tabId }));
+      return state.pin ? [state.pin] : [];
     },
     async stopBrowserAnnotate(input) {
-      if (!capabilities.includes(BROWSER_ANNOTATE_CAPABILITY))
-        throw new Error(currentText().t("error.backend.browserAnnotateUnsupported"));
-      return decodeBrowserAnnotateResult(
-        await request("POST", BROWSER_ANNOTATE_ROUTES.stop, { tabId: input.tabId, save: input.save }),
-      );
+      await annotateRequest(PAGE_COMMENTS_ROUTES.stop, { tabId: input.tabId });
+      return { page: null, pins: [], image: null };
+    },
+    async captureBrowserAnnotate(tabId) {
+      return decodePageCommentsCapture(await annotateRequest(PAGE_COMMENTS_ROUTES.capture, { tabId })).image;
+    },
+    async hoverBrowserAnnotate(input) {
+      return decodePageCommentsHover(
+        await annotateRequest(PAGE_COMMENTS_ROUTES.hover, { tabId: input.tabId, x: input.x, y: input.y }),
+      ).commentId;
+    },
+    async seenBrowserAnnotateComment(commentIds) {
+      await annotateRequest(PAGE_COMMENTS_ROUTES.seen, { commentIds });
+    },
+    async scrollBrowserAnnotateComment(tabId, commentId) {
+      await annotateRequest(PAGE_COMMENTS_ROUTES.scroll, { tabId, commentId });
+    },
+    pageComments: {
+      async create(input) {
+        return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.create, input));
+      },
+      async list(tabId) {
+        return decodePageCommentsList(await annotateRequest(PAGE_COMMENTS_ROUTES.list, { tabId })).comments.map(
+          pageCommentFromWire,
+        );
+      },
+      async listAll(input) {
+        const result = decodePageCommentsListAll(await annotateRequest(PAGE_COMMENTS_ROUTES.listAll, { ...input }));
+        return { comments: result.comments.map(pageCommentFromWire), truncated: result.truncated };
+      },
+      async updateText(input) {
+        return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.update, { ...input }));
+      },
+      async updateReply(input) {
+        return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.replyUpdate, { ...input }));
+      },
+      async removeReply(input) {
+        return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.replyRemove, { ...input }));
+      },
+      async remove(input) {
+        await annotateRequest(PAGE_COMMENTS_ROUTES.remove, { ...input });
+      },
+      async resolve(input) {
+        return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.resolve, { ...input }));
+      },
+      async reply(input) {
+        return decodeComment(await annotateRequest(PAGE_COMMENTS_ROUTES.reply, { ...input }));
+      },
+      async markSent(input) {
+        await annotateRequest(PAGE_COMMENTS_ROUTES.markSent, {
+          commentIds: input.commentIds,
+          messageId: input.messageId,
+        });
+      },
     },
     async browserPreview(tabId) {
       return decodeWebBrowserPreview(await request("POST", TEAM_API_ROUTES.browser.preview, { tabId }));

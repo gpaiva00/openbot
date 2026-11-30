@@ -35,10 +35,6 @@ import type {
 } from "@openbot/contracts/ipc";
 import { PAGE_COMMENT_LIMITS, type PageCommentTarget } from "@openbot/contracts/ipc";
 import { isNumber, isString } from "@openbot/contracts/runtime-values";
-import {
-  BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS,
-  BROWSER_ANNOTATE_MAX_PINS,
-} from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import type { BrowserSignInStorage } from "@openbot/contracts/team-protocol/browser-sign-in-storage-v1";
 import {
   type BrowserSignInCookie,
@@ -51,6 +47,11 @@ import {
   type BrowserViewDialog,
   type BrowserViewViewport,
 } from "@openbot/contracts/team-protocol/browser-view-v1";
+import type { PageCommentsWireState } from "@openbot/contracts/team-protocol/page-comments-v1";
+import {
+  PAGE_COMMENTS_HOVER_INTERVAL_MS,
+  PAGE_COMMENTS_MAX_IMAGE_CHARACTERS,
+} from "@openbot/contracts/team-protocol/page-comments-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, redactText, toLogValue } from "@openbot/logging";
 import { Deferred, Effect, Exit, Fiber, Option, Result, Scope, Semaphore } from "effect";
@@ -641,7 +642,12 @@ export class BrowserHost {
   readonly #agentChat: (threadId: string) => BrowserAgentChat | null;
   readonly #profileProxy: (profileId: string) => BrowserProxyConnection | null;
   readonly #onProxyStatusChanged: () => void;
-  readonly #annotateMarkers: (agentId: string, page: string) => BrowserAnnotateMarker[];
+  readonly #annotateMarkers: (
+    agentId: string,
+    page: string,
+    viewer: { memberId: string | null },
+  ) => BrowserAnnotateMarker[];
+  readonly #annotateAccent: (agentId: string) => string | null;
   readonly #computerExit: (memberId: string) => RelayExit;
   readonly #appliedProxies = new Map<string, AppliedProxy>();
   readonly #proxyLock = Semaphore.makeUnsafe(1);
@@ -710,6 +716,9 @@ export class BrowserHost {
   readonly #annotateLists = new Set<string>();
   readonly #annotatePauseDeadlines = new Map<string, NodeJS.Timeout>();
   readonly #annotateResumes = new Map<string, NodeJS.Timeout>();
+  readonly #annotateHoverReads = new Map<string, number>();
+  readonly #annotateCaptureAt = new Map<string, number>();
+  readonly #annotateCaptures = new Set<string>();
   readonly #userControlWaiters = new Map<string, Set<Deferred.Deferred<void>>>();
   readonly #cacheTaintedOrigins = new WeakMap<Session, Set<string>>();
   readonly #originPurges = new WeakMap<Session, Map<string, Promise<boolean>>>();
@@ -744,7 +753,8 @@ export class BrowserHost {
       agentChat?: (threadId: string) => BrowserAgentChat | null;
       profileProxy?: (profileId: string) => BrowserProxyConnection | null;
       onProxyStatusChanged?: () => void;
-      annotateMarkers?: (agentId: string, page: string) => BrowserAnnotateMarker[];
+      annotateMarkers?: (agentId: string, page: string, viewer: { memberId: string | null }) => BrowserAnnotateMarker[];
+      annotateAccent?: (agentId: string) => string | null;
       computerExit?: (memberId: string) => RelayExit;
       quitShortcut?: (input: Input) => boolean;
       pagePreload?: string;
@@ -776,6 +786,7 @@ export class BrowserHost {
     this.#profileProxy = options.profileProxy ?? (() => null);
     this.#onProxyStatusChanged = options.onProxyStatusChanged ?? (() => {});
     this.#annotateMarkers = options.annotateMarkers ?? (() => []);
+    this.#annotateAccent = options.annotateAccent ?? (() => null);
     this.#computerExit = options.computerExit ?? (() => () => Promise.reject(new Error("No computer exit")));
     this.#quitShortcut = options.quitShortcut ?? (() => false);
     this.#siteMemories = options.siteMemories ?? (() => []);
@@ -1784,7 +1795,7 @@ export class BrowserHost {
     const session: BrowserAnnotateSession = {
       holder: current,
       page: { url: currentTabUrl(tab) },
-      accent: null,
+      accent: this.#annotateAccent(tab.ownerAgentId),
       pins: [],
       saved: [],
       generation: 0,
@@ -1792,11 +1803,9 @@ export class BrowserHost {
       paused: false,
     };
     this.#annotations.set(tabId, session);
-    if (holder.kind === "local") {
-      this.#loadAnnotateMarkers(tabId, session);
-      this.#drawAnnotatePins(tabId);
-      this.#emitAnnotateChanged(tabId, null);
-    }
+    this.#loadAnnotateMarkers(tabId, session);
+    this.#drawAnnotatePins(tabId);
+    this.#emitAnnotateChanged(tabId, null);
   }).bind(this);
 
   setAnnotateAccent(tabId: string, accent: string | null): void {
@@ -1806,6 +1815,18 @@ export class BrowserHost {
     if (session.accent === next) return;
     session.accent = next;
     this.#drawAnnotatePins(tabId);
+  }
+
+  refreshAnnotateAccent(agentId: string): void {
+    for (const [tabId, session] of this.#annotations) {
+      if (session.ending) continue;
+      const tab = this.#tabs.get(tabId);
+      if (!tab || tab.ownerAgentId !== agentId) continue;
+      const next = this.#annotateAccent(agentId);
+      if (session.accent === next) continue;
+      session.accent = next;
+      this.#drawAnnotatePins(tabId);
+    }
   }
 
   annotatePins(tabId: string, holder: BrowserUserControlHolder): BrowserAnnotatePin[] {
@@ -1820,6 +1841,74 @@ export class BrowserHost {
     return { pins: this.#annotateUnsavedPinsOf(session), comments: this.#annotateCommentsOf(session) };
   }
 
+  pageCommentState(tabId: string, holder: BrowserUserControlHolder): PageCommentsWireState {
+    const empty: PageCommentsWireState = { active: false, paused: false, pin: null, comments: [], page: null };
+    const session = this.#annotations.get(tabId);
+    if (!session || !sameUserControlHolder(session.holder, holder)) return empty;
+    const tab = this.#tabs.get(tabId);
+    const page = tab ? this.#annotatePageKey(tab) : null;
+    const comments = session.saved.flatMap((marker) => {
+      const point = this.#annotateMarkerPoint(marker);
+      return point ? [{ id: marker.id, x: point.x, y: point.y }] : [];
+    });
+    return {
+      active: true,
+      paused: session.paused,
+      pin: this.#annotateUnsavedPinsOf(session)[0] ?? null,
+      comments,
+      page,
+    };
+  }
+
+  readonly hoverPageComment = Effect.fn("BrowserHost.hoverPageComment")(function* (
+    this: BrowserHost,
+    tabId: string,
+    holder: BrowserUserControlHolder,
+    x: number | null,
+    y: number | null,
+  ): Effect.fn.Return<string | null, BrowserOperationError> {
+    const session = this.#annotations.get(tabId);
+    const tab = this.#tabs.get(tabId);
+    if (
+      !session ||
+      !tab ||
+      !sameUserControlHolder(session.holder, holder) ||
+      session.ending ||
+      session.paused ||
+      tab.closing ||
+      tab.contents.isDestroyed()
+    )
+      return null;
+    if (x === null || y === null) {
+      this.#annotateHoverReads.delete(tabId);
+      this.#annotateOutlines.delete(tabId);
+      this.#drawAnnotatePins(tabId);
+      return null;
+    }
+    const now = Date.now();
+    if (now - (this.#annotateHoverReads.get(tabId) ?? 0) < PAGE_COMMENTS_HOVER_INTERVAL_MS) return null;
+    this.#annotateHoverReads.set(tabId, now);
+    const generation = session.generation;
+    const result = yield* Effect.result(tab.engine.annotatePointAt(x, y, false, false));
+    if (Result.isFailure(result)) return null;
+    if (this.#annotations.get(tabId) !== session || session.generation !== generation || session.ending) return null;
+    const read = result.success;
+    const marker = read ? this.#savedMarkerAt(session, read.point) : null;
+    const outline = marker ? null : (read?.rect ?? null);
+    if (!sameAnnotateRect(this.#annotateOutlines.get(tabId) ?? null, outline)) {
+      this.#annotateOutlines.set(tabId, outline);
+      this.#drawAnnotatePins(tabId);
+    }
+    return marker?.id ?? null;
+  }).bind(this);
+
+  markPageCommentsSeen(tabId: string, holder: BrowserUserControlHolder, commentIds: readonly string[]): void {
+    const session = this.#annotations.get(tabId);
+    if (!session || !sameUserControlHolder(session.holder, holder) || session.ending) return;
+    for (const commentId of commentIds) this.#annotateUnreadReplies.delete(this.#annotateUnreadKey(tabId, commentId));
+    this.#drawAnnotatePins(tabId);
+  }
+
   setAnnotateMarkers(tabId: string, markers: readonly BrowserAnnotateMarker[]): void {
     const session = this.#annotations.get(tabId);
     const tab = this.#tabs.get(tabId);
@@ -1830,13 +1919,13 @@ export class BrowserHost {
     this.#emitAnnotateChanged(tabId, null);
   }
 
-  refreshAnnotateMarkers(agentId: string, page: string, markers: readonly BrowserAnnotateMarker[]): void {
+  refreshAnnotateMarkers(agentId: string, page: string): void {
     for (const [tabId, session] of this.#annotations) {
-      if (session.holder.kind !== "local" || session.ending || session.paused) continue;
+      if (session.ending || session.paused) continue;
       const tab = this.#tabs.get(tabId);
       if (!tab || tab.ownerAgentId !== agentId) continue;
       if (this.#annotatePageKey(tab) !== page) continue;
-      this.#applyAnnotateMarkers(session, markers);
+      this.#applyAnnotateMarkers(session, this.#annotateMarkersFor(session, agentId, page));
       this.#startAnnotateAnchors(tabId);
       this.#drawAnnotatePins(tabId);
       this.#emitAnnotateChanged(tabId, null);
@@ -1861,6 +1950,8 @@ export class BrowserHost {
       role: pin.role ?? null,
       name: pin.name ?? null,
       anchor: pin.anchor,
+      authorMemberId: null,
+      authorName: null,
     };
   }
 
@@ -1889,10 +1980,11 @@ export class BrowserHost {
     return this.#annotateUnsavedPinsOf(session);
   }
 
-  scrollToComment(tabId: string, commentId: string): void {
+  scrollToComment(tabId: string, commentId: string, holder?: BrowserUserControlHolder): void {
     const session = this.#annotations.get(tabId);
+    if (!session || (holder !== undefined && !sameUserControlHolder(session.holder, holder))) return;
     const tab = this.#tabs.get(tabId);
-    if (!session || !tab || session.holder.kind !== "local" || session.ending || tab.contents.isDestroyed()) return;
+    if (!tab || session.ending || tab.contents.isDestroyed()) return;
     const marker = session.saved.find((entry) => entry.id === commentId);
     const point = marker ? this.#annotateMarkerPoint(marker) : null;
     if (!point) return;
@@ -1997,9 +2089,10 @@ export class BrowserHost {
       Effect.ensuring(
         Effect.gen({ self: this }, function* () {
           if (this.#annotations.get(tabId) !== session) return;
+          const local = session.holder.kind === "local";
           this.#annotations.delete(tabId);
           yield* this.#clearAnnotateMarkers(tabId, session);
-          this.#finishAnnotateSession(tabId);
+          this.#finishAnnotateSession(tabId, local);
           this.releaseUserControl(tabId);
         }),
       ),
@@ -2014,8 +2107,14 @@ export class BrowserHost {
     const session = this.#annotations.get(tabId);
     if (!session || !sameUserControlHolder(session.holder, holder) || session.ending || session.paused) return null;
     const tab = this.#tabs.get(tabId);
-    if (!tab || tab.closing) return null;
-    return yield* this.#annotatePicture(tabId);
+    if (!tab || tab.closing || this.#annotateCaptures.has(tabId)) return null;
+    const now = Date.now();
+    if (now - (this.#annotateCaptureAt.get(tabId) ?? 0) < 1_000) return null;
+    this.#annotateCaptures.add(tabId);
+    this.#annotateCaptureAt.set(tabId, now);
+    return yield* this.#annotatePicture(tabId).pipe(
+      Effect.ensuring(Effect.sync(() => this.#annotateCaptures.delete(tabId))),
+    );
   }).bind(this);
 
   #annotatePicture = Effect.fn("BrowserHost.annotatePicture")(function* (
@@ -2056,9 +2155,8 @@ export class BrowserHost {
         const session = this.#annotations.get(tabId);
         const markers = session ? this.#annotateDrawMarkers(tabId, session) : [];
         const color =
-          session?.holder.kind === "local"
-            ? (session.accent ?? ANNOTATE_LOCAL_MARKER_COLOR)
-            : ANNOTATE_REMOTE_MARKER_COLOR;
+          session?.accent ??
+          (session?.holder.kind === "local" ? ANNOTATE_LOCAL_MARKER_COLOR : ANNOTATE_REMOTE_MARKER_COLOR);
         const outline = session ? (this.#annotateOutlines.get(tabId) ?? null) : null;
         return tab.engine.showAnnotatePins(markers, outline, color).pipe(Effect.ignore);
       }),
@@ -2092,7 +2190,7 @@ export class BrowserHost {
     session.page = { url };
     if (!clearPins) return;
     session.pins = [];
-    if (session.holder.kind === "local") this.#loadAnnotateMarkers(tabId, session);
+    this.#loadAnnotateMarkers(tabId, session);
     if (session.paused) return;
     this.#annotatePreviews.delete(tabId);
     this.#closeAnnotateCard(tabId);
@@ -2104,9 +2202,10 @@ export class BrowserHost {
   #discardAnnotation(tabId: string): void {
     const session = this.#annotations.get(tabId);
     if (!session) return;
+    const local = session.holder.kind === "local";
     this.#annotations.delete(tabId);
     this.#stopAnnotateAnchors(tabId);
-    this.#finishAnnotateSession(tabId);
+    this.#finishAnnotateSession(tabId, local);
     const tab = this.#tabs.get(tabId);
     if (!tab || tab.contents.isDestroyed()) return;
     const clear = this.#clearAnnotateMarkers(tabId, session);
@@ -2176,47 +2275,24 @@ export class BrowserHost {
         read.target?.name === undefined
           ? undefined
           : stepText(tab.engine.scrubText(read.target.name), ANNOTATE_TEXT_CHARACTERS);
-      if (session.holder.kind === "local") {
-        const marked = this.#savedMarkerAt(session, read.point);
-        if (marked) {
-          this.#clearAnnotateHover(tab.id);
-          this.#drawAnnotatePins(tab.id);
-          this.#emitAnnotateChanged(tab.id, marked.id);
-          return;
-        }
-        const existing = session.pins[0];
-        const pin: BrowserAnnotateSessionPin = {
-          id: existing?.id ?? randomUUID(),
-          x: Math.max(0, Math.round(read.point.x)),
-          y: Math.max(0, Math.round(read.point.y)),
-          ...(read.target ? { role: read.target.role } : {}),
-          ...(name ? { name } : {}),
-          ...(read.context ? { context: read.context } : {}),
-          anchor: serializeBrowserAnnotateAnchor(read.anchor),
-        };
-        session.pins = [pin];
-        this.#clearAnnotateHover(tab.id);
-        this.#drawAnnotatePins(tab.id);
-        this.#emitAnnotateChanged(tab.id, pin.id);
-        return;
-      }
-      const marked = session.pins.findLast((pin) => annotateMarkerContains(pin, read.point));
+      const marked = this.#savedMarkerAt(session, read.point);
       if (marked) {
         this.#clearAnnotateHover(tab.id);
         this.#drawAnnotatePins(tab.id);
         this.#emitAnnotateChanged(tab.id, marked.id);
         return;
       }
-      if (session.pins.length >= BROWSER_ANNOTATE_MAX_PINS) return;
+      const existing = session.pins[0];
       const pin: BrowserAnnotateSessionPin = {
-        id: randomUUID(),
+        id: existing?.id ?? randomUUID(),
         x: Math.max(0, Math.round(read.point.x)),
         y: Math.max(0, Math.round(read.point.y)),
         ...(read.target ? { role: read.target.role } : {}),
         ...(name ? { name } : {}),
+        ...(read.context ? { context: read.context } : {}),
         anchor: serializeBrowserAnnotateAnchor(read.anchor),
       };
-      session.pins = [...session.pins, pin];
+      session.pins = [pin];
       this.#clearAnnotateHover(tab.id);
       this.#drawAnnotatePins(tab.id);
       this.#emitAnnotateChanged(tab.id, pin.id);
@@ -2236,8 +2312,10 @@ export class BrowserHost {
   }
 
   #annotateCommentsOf(session: BrowserAnnotateSession): BrowserAnnotateComment[] {
-    if (session.holder.kind !== "local") return [];
-    return session.saved.flatMap((marker) => (this.#annotateMarkerPoint(marker) ? [{ id: marker.id }] : []));
+    return session.saved.flatMap((marker) => {
+      const point = this.#annotateMarkerPoint(marker);
+      return point ? [{ id: marker.id, x: point.x, y: point.y }] : [];
+    });
   }
 
   #annotateDrawMarkers(
@@ -2245,7 +2323,6 @@ export class BrowserHost {
     session: BrowserAnnotateSession,
   ): { x: number; y: number; label?: string; dot?: boolean }[] {
     if (session.paused) return [];
-    if (session.holder.kind !== "local") return session.pins.map((pin) => ({ x: pin.x, y: pin.y }));
     const markers: { x: number; y: number; label?: string; dot?: boolean }[] = [];
     for (const marker of session.saved) {
       const point = this.#annotateMarkerPoint(marker);
@@ -2271,7 +2348,7 @@ export class BrowserHost {
   markAnnotateReply(agentId: string, page: string, commentId: string): void {
     this.#annotateUnreadReplies.add(`${agentId}\n${page}\n${commentId}`);
     for (const [tabId, session] of this.#annotations) {
-      if (session.holder.kind !== "local" || session.ending || session.paused) continue;
+      if (session.ending || session.paused) continue;
       const tab = this.#tabs.get(tabId);
       if (!tab || tab.ownerAgentId !== agentId) continue;
       if (this.#annotatePageKey(tab) !== page) continue;
@@ -2292,7 +2369,6 @@ export class BrowserHost {
   }
 
   #savedMarkerAt(session: BrowserAnnotateSession, point: { x: number; y: number }): BrowserAnnotateSavedMarker | null {
-    if (session.holder.kind !== "local") return null;
     for (let index = session.saved.length - 1; index >= 0; index -= 1) {
       const marker = session.saved[index];
       if (!marker) continue;
@@ -2319,20 +2395,25 @@ export class BrowserHost {
     });
   }
 
+  #annotateMarkersFor(session: BrowserAnnotateSession, agentId: string, page: string): BrowserAnnotateMarker[] {
+    return this.#annotateMarkers(agentId, page, {
+      memberId: session.holder.kind === "member" ? session.holder.memberId : null,
+    });
+  }
+
   #loadAnnotateMarkers(tabId: string, session: BrowserAnnotateSession): void {
-    if (session.holder.kind !== "local") return;
     const tab = this.#tabs.get(tabId);
     if (!tab || tab.ownerAgentId === null) return;
     const page = this.#annotatePageKey(tab);
     if (!page) return;
-    this.#applyAnnotateMarkers(session, this.#annotateMarkers(tab.ownerAgentId, page));
+    this.#applyAnnotateMarkers(session, this.#annotateMarkersFor(session, tab.ownerAgentId, page));
     this.#startAnnotateAnchors(tabId);
   }
 
   #startAnnotateAnchors(tabId: string): void {
     this.#stopAnnotateAnchors(tabId);
     const session = this.#annotations.get(tabId);
-    if (session?.holder.kind !== "local" || session.paused || !session.saved.some((marker) => marker.anchor)) return;
+    if (!session || session.paused || !session.saved.some((marker) => marker.anchor)) return;
     this.#annotateAnchoredTabs.add(tabId);
     const timer = setInterval(() => this.#readAnnotateAnchors(tabId), ANNOTATE_ANCHOR_INTERVAL_MS);
     timer.unref();
@@ -2351,7 +2432,7 @@ export class BrowserHost {
     if (this.#annotateAnchoredTabs.has(tabId) === false) return;
     const tab = this.#tabs.get(tabId);
     const session = this.#annotations.get(tabId);
-    if (!tab || !session || session.holder.kind !== "local" || session.ending || session.paused || tab.closing) {
+    if (!tab || !session || session.ending || session.paused || tab.closing) {
       this.#stopAnnotateAnchors(tabId);
       return;
     }
@@ -2579,7 +2660,7 @@ export class BrowserHost {
 
   #closeAnnotateList(tabId: string, emit = true): void {
     if (!this.#annotateLists.delete(tabId)) return;
-    if (!emit) return;
+    if (!emit || this.#annotations.get(tabId)?.holder.kind !== "local") return;
     for (const listener of this.#annotateListClosedListeners) {
       try {
         listener(tabId);
@@ -2587,7 +2668,7 @@ export class BrowserHost {
     }
   }
 
-  #finishAnnotateSession(tabId: string): void {
+  #finishAnnotateSession(tabId: string, local: boolean): void {
     this.#clearAnnotatePause(tabId);
     this.#stopAnnotateScroll(tabId);
     this.#stopAnnotateAnchors(tabId);
@@ -2595,6 +2676,7 @@ export class BrowserHost {
     this.#annotatePreviews.delete(tabId);
     this.#annotateLists.delete(tabId);
     this.#clearAnnotateHover(tabId);
+    if (!local) return;
     for (const listener of this.#annotateEndedListeners) {
       try {
         listener(tabId);
@@ -2603,6 +2685,7 @@ export class BrowserHost {
   }
 
   #emitAnnotatePaused(tabId: string, paused: boolean): void {
+    if (this.#annotations.get(tabId)?.holder.kind !== "local") return;
     for (const listener of this.#annotatePausedListeners) {
       try {
         listener(tabId, paused);
@@ -2612,7 +2695,7 @@ export class BrowserHost {
 
   #requestAnnotatePause(tabId: string): void {
     const session = this.#annotations.get(tabId);
-    if (session?.holder.kind !== "local" || session.ending || session.paused) return;
+    if (!session || session.ending || session.paused) return;
     if (this.#userControlTabIds.get(tabId) !== session.holder) return;
     if (!this.#annotateCards.has(tabId)) {
       this.#pauseAnnotation(tabId);
@@ -2630,7 +2713,7 @@ export class BrowserHost {
     this.#annotatePauseDeadlines.delete(tabId);
     const session = this.#annotations.get(tabId);
     const tab = this.#tabs.get(tabId);
-    if (session?.holder.kind !== "local" || session.ending || session.paused || !tab || tab.closing) return;
+    if (!session || session.ending || session.paused || !tab || tab.closing) return;
     if (this.#userControlTabIds.get(tabId) !== session.holder) return;
     session.paused = true;
     this.#closeAnnotateCard(tabId);
@@ -2664,7 +2747,7 @@ export class BrowserHost {
     this.#annotateResumes.delete(tabId);
     const session = this.#annotations.get(tabId);
     const tab = this.#tabs.get(tabId);
-    if (session?.holder.kind !== "local" || session.ending || !session.paused || !tab || tab.closing) return;
+    if (!session || session.ending || !session.paused || !tab || tab.closing) return;
     if (this.#userControlTabIds.has(tabId)) return;
     if ((this.#userControlWaiters.get(tabId)?.size ?? 0) > 0) {
       this.#scheduleAnnotateResume(tabId);
@@ -6215,10 +6298,10 @@ function annotatePictureDataUrl(image: NativeImage): string | null {
   let current = image;
   for (let attempt = 0; attempt < 16; attempt += 1) {
     const dataUrl = current.toDataURL();
-    if (dataUrl.length <= BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS) return dataUrl;
+    if (dataUrl.length <= PAGE_COMMENTS_MAX_IMAGE_CHARACTERS) return dataUrl;
     const currentSize = current.getSize();
     if (currentSize.width <= 1 || currentSize.height <= 1) return null;
-    const scale = Math.min(0.9, Math.sqrt((BROWSER_ANNOTATE_MAX_IMAGE_CHARACTERS * 0.9) / dataUrl.length));
+    const scale = Math.min(0.9, Math.sqrt((PAGE_COMMENTS_MAX_IMAGE_CHARACTERS * 0.9) / dataUrl.length));
     const width = Math.max(1, Math.floor(currentSize.width * scale));
     const height = Math.max(1, Math.floor(currentSize.height * scale));
     if (width === currentSize.width && height === currentSize.height) return null;

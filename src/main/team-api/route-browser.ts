@@ -1,16 +1,14 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
+  agentAccessRank,
   type BrowserControlState,
   browserHttpSignInPrompts,
   canAdministerServer,
+  type PageComment,
   type TeamRole,
 } from "@openbot/contracts/ipc";
-import { type DynamicRecord, isBoolean } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isBoolean, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
-import {
-  BROWSER_ANNOTATE_CAPABILITY,
-  BROWSER_ANNOTATE_ROUTES,
-} from "@openbot/contracts/team-protocol/browser-annotate-v1";
 import {
   BROWSER_HTTP_SIGN_IN_CAPABILITY,
   BROWSER_HTTP_SIGN_IN_ROUTES,
@@ -45,17 +43,38 @@ import {
   BROWSER_USER_CONTROL_CAPABILITY,
   BROWSER_USER_CONTROL_ROUTES,
 } from "@openbot/contracts/team-protocol/browser-user-control-v1";
+import {
+  PAGE_COMMENTS_CAPABILITY,
+  PAGE_COMMENTS_LIST_LIMIT,
+  PAGE_COMMENTS_ROUTES,
+  type PageCommentsWireComment,
+} from "@openbot/contracts/team-protocol/page-comments-v1";
 import { sourceText } from "@openbot/i18n/source";
+import { Effect, Result } from "effect";
 import { runCauseEffect } from "../../backend/effect-boundary";
+import type {
+  PageCommentActor,
+  PageCommentError,
+  PageCommentOperations,
+} from "../../backend/page-comments/page-comment-store";
 import type { TeamApiBrowser, TeamApiBrowserView } from "./dependencies";
 import { HttpError } from "./http-error";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
-import { nullableString, parseBrowserBounds, pathIdentifier, readJson, stringField } from "./request-helpers";
+import {
+  nullableString,
+  parseBrowserBounds,
+  pathIdentifier,
+  readJson,
+  requireAgentLevel,
+  stringField,
+} from "./request-helpers";
 
 export interface BrowserRouteDependencies {
   browser: TeamApiBrowser;
   browserView?: TeamApiBrowserView | undefined;
+  pageComments?: PageCommentOperations | undefined;
   blockedAgentIds: () => ReadonlySet<string>;
+  hiddenAgentIds?: (() => ReadonlySet<string>) | undefined;
 }
 
 export function hiddenTabTest(
@@ -88,8 +107,9 @@ export function visibleControlState(
 
 export async function routeBrowser(
   context: TeamApiRequestContext,
-  { browser, browserView, blockedAgentIds: readBlockedAgentIds }: BrowserRouteDependencies,
+  dependencies: BrowserRouteDependencies,
 ): Promise<RouteOutcome> {
+  const { browser, browserView, blockedAgentIds: readBlockedAgentIds, hiddenAgentIds } = dependencies;
   const { method, url, request, member, sessionId, capabilities, json, empty } = context;
   let blocked: ReadonlySet<string> | undefined;
   const blockedAgentIds = () => {
@@ -210,22 +230,233 @@ export async function routeBrowser(
     return json(200, { steps: browser.stopTeach(tabId(body), holder, body.save).slice(0, BROWSER_TEACH_MAX_STEPS) });
   }
 
-  if (method === "POST" && Object.values(BROWSER_ANNOTATE_ROUTES).some((path) => path === url.pathname)) {
-    if (!capabilities.has(BROWSER_ANNOTATE_CAPABILITY))
+  if (method === "POST" && Object.values(PAGE_COMMENTS_ROUTES).some((path) => path === url.pathname)) {
+    if (!capabilities.has(PAGE_COMMENTS_CAPABILITY))
       throw new HttpError(400, sourceText("error.backend.browserAnnotateUnsupported"));
+    const pageComments = dependencies.pageComments;
+    if (!pageComments) throw new HttpError(400, sourceText("error.backend.browserAnnotateUnsupported"));
     const body = await readJson(request);
-    const id = tabId(body);
     const holder = { kind: "member" as const, memberId: member.id, sessionId };
-    if (url.pathname === BROWSER_ANNOTATE_ROUTES.start) {
-      await runCauseEffect(browser.startAnnotate(id, holder));
+    const visibleAgent = (agentId: string) => {
+      if (blockedAgentIds().has(agentId) || hiddenAgentIds?.().has(agentId))
+        throw new HttpError(404, sourceText("error.team.agentNotFound"));
+    };
+    const targetForTab = () => {
+      const id = tabId(body);
+      const target = browser.annotatePage?.(id) ?? null;
+      if (!target) throw new HttpError(404, sourceText("error.backend.browserAnnotateUnavailable"));
+      visibleAgent(target.agentId);
+      return { id, target };
+    };
+    const actorFor = (agentId: string): PageCommentActor => ({
+      memberId: member.id,
+      deleteAny:
+        canAdministerServer(member.role) || agentAccessRank(context.agentLevel(agentId)) >= agentAccessRank("manage"),
+    });
+    const commentFor = async (commentId: string) => {
+      const comment = await runComment(pageComments.get(commentId));
+      if (
+        blockedAgentIds().has(comment.agentId) ||
+        hiddenAgentIds?.().has(comment.agentId) ||
+        (comment.state === "draft" && comment.authorMemberId !== member.id)
+      )
+        throw new HttpError(404, sourceText("error.backend.pageCommentMissing"));
+      requireAgentLevel(context, comment.agentId, "chat");
+      return comment;
+    };
+    const runComment = async <A>(effect: Effect.Effect<A, PageCommentError>): Promise<A> => {
+      const result = await Effect.runPromise(Effect.result(effect));
+      if (Result.isFailure(result)) return commentError(result.failure);
+      return result.success;
+    };
+    const commentError = (error: unknown): never => {
+      if (isDynamicRecord(error)) {
+        const code = error.code;
+        const message = error.message;
+        if (!isString(message)) throw error;
+        if (code === "missing") throw new HttpError(404, message);
+        if (code === "refused") throw new HttpError(403, message);
+        if (code === "limit") throw new HttpError(409, message);
+      }
+      throw error;
+    };
+    if (url.pathname === PAGE_COMMENTS_ROUTES.listAll) {
+      const agentId = stringField(body, "agentId");
+      visibleAgent(agentId);
+      requireAgentLevel(context, agentId, "view");
+      if (!isBoolean(body.includeResolved)) throw new HttpError(400, "includeResolved is required.");
+      try {
+        const result = await runComment(pageComments.listAll(agentId, body.includeResolved, { memberId: member.id }));
+        const bounded = boundPageComments(result.comments);
+        return json(200, {
+          comments: bounded.comments.map(toWireComment),
+          truncated: result.truncated || bounded.more,
+        });
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.update || url.pathname === PAGE_COMMENTS_ROUTES.remove) {
+      const commentId = stringField(body, "commentId");
+      const comment = await commentFor(commentId);
+      const actor = actorFor(comment.agentId);
+      try {
+        if (url.pathname === PAGE_COMMENTS_ROUTES.update) {
+          const text = stringField(body, "text");
+          return json(200, toWireComment(await runComment(pageComments.updateText(commentId, text, actor))));
+        }
+        await runComment(pageComments.remove(commentId, actor));
+        return json(200, {});
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.replyUpdate || url.pathname === PAGE_COMMENTS_ROUTES.replyRemove) {
+      const commentId = stringField(body, "commentId");
+      const replyId = stringField(body, "replyId");
+      const comment = await commentFor(commentId);
+      try {
+        if (url.pathname === PAGE_COMMENTS_ROUTES.replyUpdate) {
+          const text = stringField(body, "text");
+          return json(
+            200,
+            toWireComment(
+              await runComment(pageComments.updateReply(commentId, replyId, text, actorFor(comment.agentId))),
+            ),
+          );
+        }
+        return json(
+          200,
+          toWireComment(await runComment(pageComments.removeReply(commentId, replyId, actorFor(comment.agentId)))),
+        );
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    let tabTarget: { id: string; target: { agentId: string; page: string } } | null = null;
+    const tab = () => (tabTarget ??= targetForTab());
+    const tabFor = (level: "view" | "chat") => {
+      const value = tab();
+      requireAgentLevel(context, value.target.agentId, level);
+      return value;
+    };
+    if (url.pathname === PAGE_COMMENTS_ROUTES.start) {
+      await runCauseEffect(browser.startAnnotate(tabFor("chat").id, holder));
       return json(200, {});
     }
-    if (url.pathname === BROWSER_ANNOTATE_ROUTES.pins) return json(200, { pins: browser.annotatePins(id, holder) });
-    if (url.pathname === BROWSER_ANNOTATE_ROUTES.remove) {
-      return json(200, { pins: browser.removeAnnotatePin(id, stringField(body, "pinId"), holder) });
+    if (url.pathname === PAGE_COMMENTS_ROUTES.stop) {
+      await runCauseEffect(browser.stopAnnotate(tabFor("view").id, holder, false));
+      return json(200, {});
     }
-    if (!isBoolean(body.save)) throw new HttpError(400, "save is required.");
-    return json(200, await runCauseEffect(browser.stopAnnotate(id, holder, body.save)));
+    if (url.pathname === PAGE_COMMENTS_ROUTES.state)
+      return json(
+        200,
+        browser.pageCommentState?.(tabFor("view").id, holder) ?? {
+          active: false,
+          paused: false,
+          pin: null,
+          comments: [],
+          page: null,
+        },
+      );
+    if (url.pathname === PAGE_COMMENTS_ROUTES.list) {
+      const target = tabFor("view");
+      try {
+        const comments = await runComment(
+          pageComments.list(target.target.agentId, target.target.page, { memberId: member.id }),
+        );
+        const bounded = boundPageComments(comments);
+        return json(200, { comments: bounded.comments.map(toWireComment), more: bounded.more });
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.create) {
+      const pinId = stringField(body, "pinId");
+      const pin = browser.annotatePin?.(tabFor("chat").id, pinId, holder) ?? null;
+      if (!pin) throw new HttpError(404, sourceText("error.backend.browserAnnotateUnavailable"));
+      const authorName = pageCommentAuthorName(member);
+      try {
+        const comment = await runComment(
+          pageComments.create({ ...pin, authorMemberId: member.id, authorName }, stringField(body, "text")),
+        );
+        browser.removeAnnotatePin(tabFor("chat").id, pinId, holder);
+        return json(200, toWireComment(comment));
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.resolve) {
+      const commentId = stringField(body, "commentId");
+      await commentFor(commentId);
+      if (!isBoolean(body.resolved)) throw new HttpError(400, "resolved is required.");
+      try {
+        return json(200, toWireComment(await runComment(pageComments.resolve(commentId, body.resolved))));
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.reply) {
+      const commentId = stringField(body, "commentId");
+      await commentFor(commentId);
+      const authorName = pageCommentAuthorName(member);
+      try {
+        return json(
+          200,
+          toWireComment(
+            await runComment(
+              pageComments.addReply(commentId, "user", stringField(body, "text"), {
+                memberId: member.id,
+                name: authorName,
+              }),
+            ),
+          ),
+        );
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.markSent) {
+      const commentIds = Array.isArray(body.commentIds) ? body.commentIds.filter(isString) : [];
+      try {
+        const comments = await Promise.all(commentIds.map((commentId) => commentFor(commentId)));
+        const [first] = comments;
+        if (!first || comments.some((comment) => comment.agentId !== first.agentId))
+          throw new HttpError(400, "The comments belong to different agents.");
+        await runComment(
+          pageComments.markSent(first.agentId, commentIds, stringField(body, "messageId"), { memberId: member.id }),
+        );
+        return json(200, {});
+      } catch (error) {
+        return commentError(error);
+      }
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.capture) {
+      return json(200, {
+        image: await Effect.runPromise(browser.captureAnnotate?.(tabFor("view").id, holder) ?? Effect.succeed(null)),
+      });
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.pinRemove) {
+      browser.removeAnnotatePin(tabFor("view").id, stringField(body, "pinId"), holder);
+      return json(200, {});
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.scroll) {
+      browser.scrollToComment?.(tabFor("view").id, stringField(body, "commentId"), holder);
+      return json(200, {});
+    }
+    if (url.pathname === PAGE_COMMENTS_ROUTES.hover) {
+      const x = body.x;
+      const y = body.y;
+      if (typeof x !== "number" || typeof y !== "number") throw new HttpError(400, "Invalid hover point.");
+      return json(200, {
+        commentId: await Effect.runPromise(
+          browser.hoverPageComment?.(tabFor("view").id, holder, x, y) ?? Effect.succeed(null),
+        ),
+      });
+    }
+    const seen = Array.isArray(body.commentIds) ? body.commentIds.filter(isString) : [];
+    for (const tab of browser.listTabs()) browser.markPageCommentsSeen?.(tab.id, holder, seen);
+    return json(200, {});
   }
 
   if (method === "POST" && Object.values(BROWSER_PAGE_STATE_ROUTES).some((path) => path === url.pathname)) {
@@ -315,4 +546,61 @@ export async function routeBrowser(
   }
 
   return "unmatched";
+}
+
+function boundPageComments(comments: PageComment[]): { comments: PageComment[]; more: boolean } {
+  const bounded = comments.slice(0, PAGE_COMMENTS_LIST_LIMIT);
+  let more = comments.length > PAGE_COMMENTS_LIST_LIMIT;
+  const base = bounded.map((comment) => ({ comment, size: JSON.stringify({ ...comment, replies: [] }).length }));
+  const replies = bounded.flatMap((comment) =>
+    comment.replies.map((reply) => ({ comment, reply, size: JSON.stringify(reply).length + 1 })),
+  );
+  let total = base.reduce((sum, entry) => sum + entry.size, 0) + replies.reduce((sum, entry) => sum + entry.size, 0);
+  if (total <= 1_600_000) return { comments: bounded, more };
+  replies.sort((left, right) => left.reply.createdAt.localeCompare(right.reply.createdAt));
+  for (const entry of replies) {
+    if (total <= 1_600_000) break;
+    if (!entry.comment.replies.some((reply) => reply.id === entry.reply.id)) continue;
+    entry.comment.replies = entry.comment.replies.filter((reply) => reply.id !== entry.reply.id);
+    total -= entry.size;
+    more = true;
+  }
+  return { comments: bounded, more };
+}
+
+function pageCommentAuthorName(member: { name?: string | null; username?: string | null }): string | null {
+  const name = member.name?.trim();
+  if (name && !name.includes("@")) return name;
+  const username = member.username?.trim();
+  return username && !username.includes("@") ? username : null;
+}
+
+function toWireComment(comment: PageComment): PageCommentsWireComment {
+  return {
+    id: comment.id,
+    agentId: comment.agentId,
+    page: comment.page,
+    x: comment.x,
+    y: comment.y,
+    role: comment.role,
+    name: comment.name,
+    text: comment.text,
+    state: comment.state,
+    messageId: comment.messageId,
+    authorMemberId: comment.authorMemberId,
+    authorName: comment.authorName,
+    createdAt: comment.createdAt,
+    updatedAt: comment.updatedAt,
+    editedAt: comment.editedAt,
+    replies: comment.replies.map((reply) => ({
+      id: reply.id,
+      commentId: reply.commentId,
+      author: reply.author,
+      authorMemberId: reply.authorMemberId,
+      authorName: reply.authorName,
+      text: reply.text,
+      createdAt: reply.createdAt,
+      editedAt: reply.editedAt,
+    })),
+  };
 }

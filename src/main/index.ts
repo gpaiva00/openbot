@@ -910,6 +910,7 @@ function registerIpcHandlers({
       pageComments,
       browser,
       agents: agentFolders,
+      remoteServers,
       mainRendererIds: () => {
         const window = windowHolder.current;
         return window && !window.isDestroyed() ? new Set([window.webContents.id]) : new Set<number>();
