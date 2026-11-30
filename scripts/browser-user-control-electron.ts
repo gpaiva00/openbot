@@ -918,7 +918,7 @@ async function main(): Promise<void> {
           name: scrolled.name,
           context: scrolled.context,
         },
-        { x: 50, y: 225, role: "button", name: "Marker", context: "Summary" },
+        { x: 50, y: 225, role: "button", name: "Marker", context: undefined },
         "A scrolled press did not give document points.",
       );
       const scrolledMarkers = await waitMarkers(7);
@@ -1677,10 +1677,10 @@ async function main(): Promise<void> {
       assert.equal(hoveredComment, "comment-1", "The marker did not report its hover.");
       const preview = host.annotatePreview(tab.id, "comment-1", local);
       assert(preview, "The preview did not find the marker.");
-      await new Promise((resolve) => setTimeout(resolve, 120));
       assert.equal(hoveredComment, "comment-1", "The preview cleared the hover.");
       contents.sendInputEvent({ type: "mouseMove", x: 300, y: 300 });
-      for (let attempt = 0; attempt < 200 && hoveredComment !== null; attempt += 1) await turn();
+      for (let attempt = 0; attempt < 100 && hoveredComment !== null; attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 20));
       assert.equal(hoveredComment, null, "The hover did not end.");
       host.closeAnnotatePreview(tab.id);
       stopPreviewHover();

@@ -237,11 +237,6 @@ export function BrowserCommentSurface() {
     if (frame === 0) frame = requestAnimationFrame(measure);
   }
 
-  function selectedThreadId(): string | null {
-    const current = presentation();
-    return current?.kind === "list" ? (current.selectedId ?? null) : null;
-  }
-
   function filter(nextScope: "page" | "all", nextIncludeResolved: boolean) {
     lastScope = nextScope;
     lastIncludeResolved = nextIncludeResolved;
@@ -386,7 +381,7 @@ export function BrowserCommentSurface() {
                 agentAvatar={list().agentAvatar ?? null}
                 author={list().author ?? null}
                 accent={list().accent ?? null}
-                selectedId={selectedThreadId()}
+                selectedId={list().selectedId ?? null}
                 scope={scope()}
                 includeResolved={includeResolved()}
                 truncated={list().truncated === true}
