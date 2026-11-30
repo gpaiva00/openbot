@@ -57,9 +57,10 @@ import { ANALYTICS_GENERATIONS, openPanelTransport, ReportQueue } from "@openbot
 import { fileReportStorage } from "@openbot/telemetry/node";
 import { makeWASocket } from "@openbot/whatsapp/baileys";
 import { makeOpenBotSignalRepository } from "@openbot/whatsapp/signal-repository";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, ManagedRuntime, Schema } from "effect";
 import {
   app,
+  autoUpdater,
   BrowserWindow,
   clipboard,
   desktopCapturer,
@@ -170,6 +171,7 @@ import {
 } from "./agent-memory-limit-preference-store";
 import { AgentNotificationLevelStore, OWNER_NOTIFICATION_KEY } from "./agent-notification-level-store";
 import { AgentTemplateService } from "./agent-template-service";
+import { AgentTerminals } from "./agent-terminals";
 import { HostAnalytics } from "./analytics";
 import { readAnalyticsInstallId } from "./analytics-install-id";
 import { analyticsInventoryDayStore, collectAnalyticsInventory } from "./analytics-inventory";
@@ -282,6 +284,7 @@ import {
   hostAgentWebhookKeys,
   type WebhookDeliveryReport,
 } from "./host-events-service";
+import { HostLiveConnection } from "./host-live-connection";
 import { HostReleaseService, readInstallationMode } from "./host-release-service";
 import { HostService } from "./host-service";
 import { HostSignalHomeService, SIGNAL_HOME_PREFERENCE_FILE } from "./host-signal-home";
@@ -342,8 +345,10 @@ import type { MacHapticFeedback } from "./mac-haptic-feedback";
 import { restartFromInstalledCopy } from "./mac-installed-copy";
 import { hidePanelFromWindowSwitchers } from "./mac-panel-activation";
 import { MAC_PERMISSION_URLS } from "./mac-permission-urls";
+import { stageSquirrelUpdate } from "./mac-squirrel-stage";
 import { MACHINE_ALERTS_PREFERENCE_FILE, MachineAlertMonitor, MachineAlertPreferenceStore } from "./machine-alerts";
 import { MachineMetricsSampler } from "./machine-metrics";
+import { MainStallStackCapture } from "./main-stall-stack";
 import {
   computerUseCoveringWindowIds,
   computerUseDesktopPoint,
@@ -503,6 +508,7 @@ import {
   loadElectronUpdater,
   supportsInstalledUpdates,
   type UpdateAdapter,
+  UpdateOperationFailure,
   UpdateService,
 } from "./update-service";
 import { listSiblingOpenBotInstances } from "./update-sibling-instances";
@@ -531,6 +537,7 @@ import { visibleWatchChannels, WatchRelayCommands } from "./watch-relay-commands
 import { createWatchRelayWantedStore, loadWatchRelayKey } from "./watch-relay-key";
 import { WatchRelayService } from "./watch-relay-service";
 import { WatchWidgetPushFailure, WatchWidgetPushService } from "./watch-widget-push";
+import { WEBHOOK_EVENT_FILES_DIRECTORY, webhookEventFiles } from "./webhook-event-files";
 import { WebhookRelay } from "./webhook-relay";
 import { WindowsTopmostKeeper } from "./windows-topmost-keeper";
 import { createWorkflowFileExporter, type WorkflowFileExporter } from "./workflow-file-export";
@@ -605,6 +612,7 @@ const PACKAGED_BUNDLE_IDENTIFIER = "app.openbot.desktop";
 const DEVELOPMENT_BUNDLE_IDENTIFIER = "com.github.Electron";
 
 const TEARDOWN_ORDER = {
+  mainStallStack: 8.5,
   resourceMonitor: 9,
   startupTiming: 9.5,
   requiredUpdate: 9.8,
@@ -621,6 +629,7 @@ const TEARDOWN_ORDER = {
   computerUsePermissionHelp: 19,
   dynamicIsland: 20,
   agentDock: 20.5,
+  agentTerminals: 20.75,
   machineAlerts: 21,
   themePalettes: 22,
   providerAccountsHost: 27,
@@ -648,6 +657,7 @@ const TEARDOWN_ORDER = {
   watchWidgetPush: 85.7,
   watchRelay: 85.75,
   signalIngress: 86,
+  hostLive: 89,
   host: 90,
   clientBrowser: 98,
   browserEgress: 99,
@@ -835,6 +845,7 @@ export interface ApplicationServices {
   voiceServer: VoiceServerService;
   dynamicIsland: DynamicIslandWindowController;
   agentDock: AgentDockWindowController;
+  agentTerminals: AgentTerminals;
   cuaDriver: CuaDriverRuntime;
   computerUseHighlight: ComputerUseHighlightController;
   computerUsePermissionHelp: ComputerUsePermissionHelpWindowController;
@@ -913,8 +924,8 @@ async function createMessagingServices({
     issueDiscordRoute: (hostId) => centralAuth.issueDiscordRoute(hostId).pipe(toRemoteWorkflowError),
     issueWebhookRoute: (hostId) => centralAuth.issueWebhookRoute(hostId).pipe(toRemoteWorkflowError),
     issueTelegramRoute: (hostId) => centralAuth.issueTelegramRoute(hostId).pipe(toRemoteWorkflowError),
-    issueIngressTickets: (hostId, routes) =>
-      centralAuth.issueIngressTickets(hostId, routes).pipe(toRemoteWorkflowError),
+    issueIngressTickets: (hostId, routes, ingressHome) =>
+      centralAuth.issueIngressTickets(hostId, routes, ingressHome).pipe(toRemoteWorkflowError),
     issueGitHubRoute,
     queueKey: () => loadIngressQueueKey(join(app.getPath("userData"), INGRESS_QUEUE_KEY_FILE), secretCipher),
     resolveProxy: resolveSessionProxy,
@@ -2525,6 +2536,16 @@ export async function createApplicationServices({
       for (const entry of event.agents) browser.refreshAnnotateAccent(entry.agentId);
   });
   teardown.push(TEARDOWN_ORDER.service, "the agent service", () => runCauseEffect(service.stop()));
+  const agentTerminals = new AgentTerminals({
+    agents: () => service.listAgents(),
+    platform: process.platform,
+    environment: process.env,
+    sendOutput: (output) => sendToRenderer(windows.getMainWindow(), IPC_ENDPOINTS.terminal.output, output),
+    sendExit: (exit) => sendToRenderer(windows.getMainWindow(), IPC_ENDPOINTS.terminal.exit, exit),
+  });
+  teardown.push(TEARDOWN_ORDER.agentTerminals, "the agent terminals", () =>
+    Effect.runPromise(agentTerminals.dispose()),
+  );
   serverPersonality.onChange(() => service.responseStyleChanged());
   hostTurnLimits.onChange(() => service.turnLimitsChanged());
   let skillRevision = skillLearning.get().mode === "automatic";
@@ -2992,6 +3013,8 @@ export async function createApplicationServices({
     return state.status === "signed_in" ? state.user.id : null;
   };
   let reportWebhookDelivery: ((report: WebhookDeliveryReport) => void) | null = null;
+  const webhookFiles = webhookEventFiles(join(app.getPath("userData"), WEBHOOK_EVENT_FILES_DIRECTORY));
+  void Effect.runPromise(webhookFiles.sweep());
   const events = new HostEventsService({
     routines: service.routineRecords,
     agentKeys: hostAgentWebhookKeys(
@@ -3004,6 +3027,7 @@ export async function createApplicationServices({
     },
     cipher: secretCipher,
     relay: webhookRelay,
+    eventFiles: webhookFiles,
     accountPrincipal: webhookPrincipal,
     onDelivery: (report) => reportWebhookDelivery?.(report),
   });
@@ -3846,25 +3870,58 @@ export async function createApplicationServices({
       }),
   });
   teardown.push(TEARDOWN_ORDER.host, "the local host", () => runCauseEffect(host.shutdown()));
+  const hostLive = ManagedRuntime.make(
+    HostLiveConnection.layer({
+      apiUrl: () => centralAuth.resolveApiUrl("/"),
+      target: () => {
+        const status = host.getStatus();
+        if (status.phase !== "online" || !status.serverId) return null;
+        const credential = centralAuth.hostSiteCredential(status.serverId);
+        return credential ? { hostId: status.serverId, credential: credential.machineToken } : null;
+      },
+      resolveProxy: resolveSessionProxy,
+      warn: (message) => logger.warn(message),
+    }),
+  );
+  let hostLiveSignedIn = centralAuth.getState().status === "signed_in";
+  const refreshHostLive = (restart: boolean) =>
+    void hostLive.runPromise(HostLiveConnection.use((connection) => connection.refresh(restart)));
+  const hostLiveHostChanged = () => refreshHostLive(false);
+  const hostLiveAuthChanged = (state: CentralAuthState) => {
+    const signedIn = state.status === "signed_in";
+    const restart = signedIn !== hostLiveSignedIn;
+    hostLiveSignedIn = signedIn;
+    refreshHostLive(restart);
+  };
+  host.on("changed", hostLiveHostChanged);
+  centralAuth.on("changed", hostLiveAuthChanged);
+  refreshHostLive(false);
+  teardown.push(TEARDOWN_ORDER.hostLive, "the host live socket", () => {
+    host.off("changed", hostLiveHostChanged);
+    centralAuth.off("changed", hostLiveAuthChanged);
+    return hostLive.dispose();
+  });
   const watchTeamApi = host.watchTeamApi();
+  const watchPushHost = <T>(
+    send: (hostId: string) => Effect.Effect<T, unknown>,
+  ): Effect.Effect<T, WatchWidgetPushFailure> => {
+    const hostId = teamStore.getIdentity()?.serverId;
+    if (!hostId)
+      return Effect.fail(
+        new WatchWidgetPushFailure({ cause: new Error(sourceText("error.auth.hostCredentialUnavailable")) }),
+      );
+    return send(hostId).pipe(Effect.mapError((error) => new WatchWidgetPushFailure({ cause: error })));
+  };
   const watchWidgetPush = new WatchWidgetPushService({
     agents: service,
     hiddenAgentIds: (member) => watchTeamApi.hiddenAgentIds(member),
     channels: (member) => visibleWatchChannels(watchTeamApi, member),
     member: (memberId) => teamStore.getMember(memberId),
-    send: (push) => {
-      const hostId = teamStore.getIdentity()?.serverId;
-      if (!hostId)
-        return Effect.fail(
-          new WatchWidgetPushFailure({ cause: new Error(sourceText("error.auth.hostCredentialUnavailable")) }),
-        );
-      return centralAuth
-        .sendWatchWidgetPush(hostId, push)
-        .pipe(Effect.mapError((error) => new WatchWidgetPushFailure({ cause: error })));
-    },
+    send: (push) => watchPushHost((hostId) => centralAuth.sendWatchWidgetPush(hostId, push)),
+    sendWear: (push) => watchPushHost((hostId) => centralAuth.sendWatchWearPush(hostId, push)),
     logger,
   });
-  teardown.push(TEARDOWN_ORDER.watchWidgetPush, "the Apple Watch widget pushes", () =>
+  teardown.push(TEARDOWN_ORDER.watchWidgetPush, "the watch widget pushes", () =>
     Effect.runPromise(watchWidgetPush.dispose()),
   );
   watchCommands = new WatchRelayCommands(watchTeamApi, { widgetPush: watchWidgetPush });
@@ -3906,9 +3963,20 @@ export async function createApplicationServices({
     : undefined;
   const trace = new TraceFile({ directory: join(app.getPath("userData"), "logs") });
   teardown.push(TEARDOWN_ORDER.trace, "the trace file", () => Effect.runPromise(trace.close()));
+  const serverResources = hostedServer !== null || serverModeEnvironment !== null;
+  if (serverResources) {
+    const mainStallStack = MainStallStackCapture.start({
+      workerPath: join(__dirname, "main-stall-stack-worker.js"),
+      logsDirectory: join(app.getPath("userData"), "logs"),
+      appRoot: app.getAppPath(),
+    });
+    teardown.push(TEARDOWN_ORDER.mainStallStack, "the main stall stack capture", () =>
+      Effect.runPromise(mainStallStack.close()),
+    );
+  }
   const resourceMonitor = new ResourceMonitor({
     userDataPath: app.getPath("userData"),
-    server: hostedServer !== null || serverModeEnvironment !== null,
+    server: serverResources,
     trace,
     statementTimings,
     tabProcessIds: () => browser.tabProcessIds(),
@@ -4074,7 +4142,12 @@ export async function createApplicationServices({
         bridge: teamWebRtcBridge,
         listHosts: () => centralAuth.listRemoteHosts(),
         startSession: (hostId) => centralAuth.startRemoteSession(hostId),
-        issueTicket: (sessionId, clientPublicKey) => centralAuth.issueRemoteSessionTicket(sessionId, clientPublicKey),
+        issueTicket: (sessionId, clientPublicKey) =>
+          (accountLive?.requestTicket(sessionId, clientPublicKey) ?? Effect.succeed(null)).pipe(
+            Effect.flatMap((ticket) =>
+              ticket ? Effect.succeed(ticket) : centralAuth.issueRemoteSessionTicket(sessionId, clientPublicKey),
+            ),
+          ),
         endSession: (sessionId) => centralAuth.endRemoteSession(sessionId),
         createInvite: (hostId, input) => centralAuth.createRemoteInvite(hostId, input),
         listInvites: (hostId) => centralAuth.listRemoteInvites(hostId),
@@ -4109,6 +4182,8 @@ export async function createApplicationServices({
       if (topics.has("profile")) void refreshAccountProfile();
       if (topics.has("credits")) forwardAccountCreditsChanged();
     },
+    presence: (presence) => remoteServers.acceptHostPresence(presence),
+    presenceLost: () => remoteServers.hostPresenceLost(),
   });
   accountLive = liveConnection;
   const accountLiveAuthChanged = (state: CentralAuthState) => liveConnection.authChanged(state);
@@ -4446,6 +4521,8 @@ export async function createApplicationServices({
     ...(process.platform === "darwin"
       ? {
           shipItDirectory: macShipItDirectory(),
+          stageInstall: () =>
+            stageSquirrelUpdate(autoUpdater).pipe(Effect.mapError((cause) => new UpdateOperationFailure({ cause }))),
           handoverPath: join(app.getPath("userData"), UPDATE_HANDOVER_FILE),
           installRecordPath: join(app.getPath("userData"), UPDATE_INSTALL_RECORD_FILE),
           notInstalledVersion: Effect.runSync(
@@ -4817,6 +4894,7 @@ export async function createApplicationServices({
     voiceServer,
     dynamicIsland,
     agentDock,
+    agentTerminals,
     cuaDriver,
     computerUseHighlight,
     computerUsePermissionHelp,
