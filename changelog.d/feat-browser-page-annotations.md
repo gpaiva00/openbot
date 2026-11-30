@@ -5,3 +5,5 @@
   shows "Sent" until the agent replies with the `reply_page_comments` tool, and then "Answered". The
   person can send all drafts at once, and the agent can use the page again while the comment mode is
   on. A joined server must also be on the new version.
+- Dictate a page comment or a reply with the microphone button in its card. It uses the voice
+  settings of the composer and adds the text to the note without sending it.

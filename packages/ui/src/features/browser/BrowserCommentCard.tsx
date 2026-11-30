@@ -1,8 +1,19 @@
 import type { BrowserCommentListRow, PageComment, PageCommentReply } from "@openbot/contracts/ipc";
 import { BROWSER_COMMENT_LIMITS } from "@openbot/contracts/ipc";
-import { Button, Check, Checkbox, Pencil, Send, Textarea, Trash2, Undo2, X } from "@openbot/ui";
+import { Button, Check, Checkbox, LoaderCircle, Mic, Pencil, Send, Textarea, Trash2, Undo2, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createSignal, For, onSettled, Show } from "solid-js";
+import { type VoicePhase, voiceButtonLabel } from "../conversation/VoiceRecordingMorph";
+
+export interface BrowserCommentDictation {
+  phase: VoicePhase;
+  elapsedSeconds: number;
+  modelProgress: number | null;
+  blocked: boolean;
+  onStart: () => void;
+  onCancel: () => void;
+  onFinish: () => void;
+}
 
 export interface BrowserCommentComposeCardProps {
   label: string | null;
@@ -11,6 +22,8 @@ export interface BrowserCommentComposeCardProps {
   agentName: string;
   sendToAgent: boolean;
   disabled?: boolean;
+  voice?: BrowserCommentDictation | undefined;
+  voiceError?: string | null | undefined;
   onText: (text: string) => void;
   onSendToAgent: (value: boolean) => void;
   onSubmit: () => void;
@@ -28,6 +41,8 @@ export interface BrowserCommentThreadCardProps {
   editText: string;
   sendToAgent: boolean;
   disabled?: boolean;
+  voice?: BrowserCommentDictation | undefined;
+  voiceError?: string | null | undefined;
   onReplyText: (text: string) => void;
   onReply: () => void;
   onSendToAgent: (value: boolean) => void;
@@ -102,8 +117,71 @@ function replyAuthor(reply: PageCommentReply): "agent" | "user" {
   return reply.author;
 }
 
+function formatDictationDuration(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+function DictationButton(props: { dictation?: BrowserCommentDictation | undefined; disabled?: boolean | undefined }) {
+  const { t } = useText();
+  const recording = () => props.dictation?.phase === "recording";
+  const pending = () => {
+    const phase = props.dictation?.phase;
+    return phase === "preparing" || phase === "requesting" || phase === "transcribing";
+  };
+  return (
+    <Show when={props.dictation}>
+      {(dictation) => (
+        <>
+          <Show when={dictation().phase === "preparing" && dictation().modelProgress !== null}>
+            <span class="browser-comment-voice-progress" role="status">
+              {t("composer.voice.progress", { progress: dictation().modelProgress ?? 0 })}
+            </span>
+          </Show>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            type="button"
+            class="browser-comment-dictation"
+            data-recording={recording() ? "" : undefined}
+            aria-label={t(voiceButtonLabel(dictation().phase, dictation().modelProgress))}
+            title={t(voiceButtonLabel(dictation().phase, dictation().modelProgress))}
+            aria-pressed={recording() ? "true" : "false"}
+            disabled={props.disabled || pending() || dictation().blocked}
+            onClick={() => {
+              if (recording()) dictation().onFinish();
+              else if (dictation().phase === "idle") dictation().onStart();
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !recording()) return;
+              event.preventDefault();
+              dictation().onCancel();
+            }}
+          >
+            <Show
+              when={recording()}
+              fallback={
+                <Show when={pending()} fallback={<Mic aria-hidden="true" />}>
+                  <LoaderCircle class="composer-spinner" aria-hidden="true" />
+                </Show>
+              }
+            >
+              <span class="browser-comment-dictation-level" aria-hidden="true" />
+              <time class="browser-comment-dictation-time" datetime={`PT${dictation().elapsedSeconds}S`}>
+                {formatDictationDuration(dictation().elapsedSeconds)}
+              </time>
+            </Show>
+          </Button>
+        </>
+      )}
+    </Show>
+  );
+}
+
 export function BrowserCommentComposeCard(props: BrowserCommentComposeCardProps) {
   const { t } = useText();
+  const voiceBusy = () => props.voice !== undefined && props.voice.phase !== "idle";
   let input: HTMLTextAreaElement | undefined;
   onSettled(() => {
     requestAnimationFrame(() => input?.focus());
@@ -125,6 +203,19 @@ export function BrowserCommentComposeCard(props: BrowserCommentComposeCardProps)
         onValueChange={(text) => props.onText(text)}
         onKeyDown={(event) => {
           if (event.isComposing) return;
+          const voice = props.voice;
+          if (voice && voice.phase !== "idle") {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              voice.onCancel();
+              return;
+            }
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              if (voice.phase === "recording") voice.onFinish();
+              return;
+            }
+          }
           if (event.key === "Escape") {
             event.preventDefault();
             if (props.text.trim().length === 0) props.onCancel();
@@ -155,17 +246,25 @@ export function BrowserCommentComposeCard(props: BrowserCommentComposeCardProps)
           >
             <X aria-hidden="true" />
           </Button>
+          <DictationButton dictation={props.voice} disabled={props.disabled} />
           <Button
             size="icon-sm"
             aria-label={t("browser.comment.submit")}
             title={t("browser.comment.submit")}
-            disabled={props.disabled || props.text.trim().length === 0}
+            disabled={props.disabled || props.text.trim().length === 0 || voiceBusy()}
             onClick={() => props.onSubmit()}
           >
             <Send aria-hidden="true" />
           </Button>
         </div>
       </div>
+      <Show when={props.voiceError}>
+        {(message) => (
+          <p class="browser-comment-voice-error" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
     </div>
   );
 }
@@ -174,6 +273,7 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
   const { t, format } = useText();
   const [confirming, setConfirming] = createSignal(false);
   const resolved = () => props.comment.state === "resolved";
+  const voiceBusy = () => props.voice !== undefined && props.voice.phase !== "idle";
   return (
     <div class="browser-comment-card browser-comment-thread" style={{ "max-height": `${props.maxHeight}px` }}>
       <div class="browser-comment-thread-head">
@@ -343,22 +443,43 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
           onValueChange={(text) => props.onReplyText(text)}
           onKeyDown={(event) => {
             if (event.isComposing) return;
+            const voice = props.voice;
+            if (voice && voice.phase !== "idle") {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                voice.onCancel();
+                return;
+              }
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                if (voice.phase === "recording") voice.onFinish();
+                return;
+              }
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               if (props.reply.trim().length > 0) props.onReply();
             }
           }}
         />
+        <DictationButton dictation={props.voice} disabled={props.disabled} />
         <Button
           size="icon-sm"
           aria-label={t("browser.comment.reply.send")}
           title={t("browser.comment.reply.send")}
-          disabled={props.disabled || props.reply.trim().length === 0}
+          disabled={props.disabled || props.reply.trim().length === 0 || voiceBusy()}
           onClick={() => props.onReply()}
         >
           <Send aria-hidden="true" />
         </Button>
       </div>
+      <Show when={props.voiceError}>
+        {(message) => (
+          <p class="browser-comment-voice-error" role="alert">
+            {message()}
+          </p>
+        )}
+      </Show>
     </div>
   );
 }

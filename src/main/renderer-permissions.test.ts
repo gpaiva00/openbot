@@ -38,6 +38,18 @@ describe("renderer permissions", () => {
     ).toBe(false);
   });
 
+  it("refuses the microphone from a page and from a tab", () => {
+    const pageUrl = "https://shop.example/orders";
+    expect(canCheckRendererPermission("media", pageUrl, { mediaType: "audio" }, developmentUrl)).toBe(false);
+    expect(
+      canRequestRendererPermission(
+        "media",
+        { requestingUrl: pageUrl, isMainFrame: true, mediaTypes: ["audio"] },
+        developmentUrl,
+      ),
+    ).toBe(false);
+  });
+
   it("allows the device location only for the trusted renderer", () => {
     expect(canCheckRendererPermission("geolocation", developmentUrl, {}, developmentUrl)).toBe(true);
     expect(

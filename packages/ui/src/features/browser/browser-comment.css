@@ -55,6 +55,57 @@ html[data-surface="browser-comment"] #root {
   gap: var(--openbot-space-1);
 }
 
+.browser-comment-dictation[data-recording] {
+  width: auto;
+  min-width: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--openbot-space-1);
+  padding-inline: var(--openbot-space-2);
+  background: var(--openbot-danger-soft);
+  color: var(--openbot-danger-text);
+}
+
+.browser-comment-dictation-level {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--openbot-radius-pill);
+  background: currentColor;
+  animation: browser-comment-dictation-pulse 1s var(--openbot-ease-in-out) infinite;
+}
+
+.browser-comment-dictation-time {
+  font-size: var(--openbot-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-comment-voice-progress {
+  color: var(--openbot-text-muted);
+  font-size: var(--openbot-text-sm);
+  white-space: nowrap;
+}
+
+.browser-comment-voice-error {
+  margin: 0;
+  color: var(--openbot-danger-text);
+  font-size: var(--openbot-text-sm);
+}
+
+@keyframes browser-comment-dictation-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-comment-dictation-level {
+    animation: none;
+  }
+}
+
 .browser-comment-thread {
   max-height: 60vh;
 }

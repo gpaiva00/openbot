@@ -409,6 +409,14 @@ Each action goes to the main renderer or to the `pageComments` handlers with the
 The draft reply text survives a data refresh of the same comment. A press on a list row for a comment
 that is not on the page opens its thread card at the top right of the page.
 
+The compose card and the reply box have a microphone button at the left of the send button. It records
+only after a press. A second press, or Enter, stops the recording and adds the text to the note. Escape
+cancels the recording and keeps the note. The button shows the recording, its time and a pulse, and
+the pending state during transcription; the send waits for the transcript and never sends by itself.
+The card uses the voice settings, the model download and the errors of the composer. The microphone
+goes only to the comment overlay: a page or a tab cannot use it. When the card closes, the session
+ends or pauses, or the overlay is destroyed, the recording stops and the microphone is released.
+
 A send builds one short message with the page host and path, and attaches `page-comments.txt` and,
 when the capture gives one, `page-comments.png`. The text file has the page address, then for each
 comment its number, its comment id, the role and name, the text, and the earlier thread lines. Every
@@ -437,8 +445,9 @@ unsaved compose text; a new card closes the list, and a second press closes it.
 While a local comment session holds the tab, an agent browser call on that tab waits. The host then
 pauses the session when no compose or thread card is open, or as soon as one closes and at most after
 60 seconds: it removes the markers and the outline, releases the control, keeps the session data and
-emits `annotatePaused` with `paused: true`. The toolbar button shows that the agent uses the page, and
-a press during the pause goes to the page as usual. Leaving the full view, changing the agent, the
+emits `annotatePaused` with `paused: true`. The wait is at most 60 seconds, also while the card
+records a note. The toolbar button shows that the agent uses the page, and a press during the pause
+goes to the page as usual. Leaving the full view, changing the agent, the
 server or the tab, and closing the window end the local mode and give the control back; the host also
 ends it when the tab closes. When no agent browser call used the tab for 2
 seconds and its control session ended, the host takes the control again, restores the markers and the

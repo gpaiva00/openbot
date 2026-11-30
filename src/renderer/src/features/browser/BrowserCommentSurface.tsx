@@ -11,12 +11,14 @@ import {
 } from "@openbot/contracts/ipc";
 import {
   BrowserCommentComposeCard,
+  type BrowserCommentDictation,
   BrowserCommentListCard,
   BrowserCommentPreviewCard,
   BrowserCommentThreadCard,
 } from "@openbot/ui/features/browser/BrowserCommentCard";
 import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import { browserCommentPort } from "./browser-comment-port";
+import { createBrowserCommentVoice } from "./browser-comment-voice";
 
 function composeOf(presentation: BrowserCommentPresentation | null): BrowserCommentComposePresentation | null {
   return presentation?.kind === "compose" ? presentation : null;
@@ -34,19 +36,81 @@ function listOf(presentation: BrowserCommentPresentation | null): BrowserComment
   return presentation?.kind === "list" ? presentation : null;
 }
 
+function composeVoiceKey(pinId: string): string {
+  return `compose:${pinId}`;
+}
+
+function replyVoiceKey(commentId: string): string {
+  return `reply:${commentId}`;
+}
+
+function voiceKeyOf(presentation: BrowserCommentPresentation | null): string | null {
+  if (presentation?.kind === "compose") return composeVoiceKey(presentation.pinId);
+  if (presentation?.kind === "thread") return replyVoiceKey(presentation.comment.id);
+  return null;
+}
+
 export function BrowserCommentSurface() {
   const [presentation, setPresentation] = createSignal<BrowserCommentPresentation | null>(null);
   const [composeText, setComposeText] = createSignal("");
   const [replyDrafts, setReplyDrafts] = createSignal<Readonly<Record<string, string>>>({});
   const [editing, setEditing] = createSignal(false);
   const [editText, setEditText] = createSignal("");
+  const [voiceErrors, setVoiceErrors] = createSignal<Readonly<Record<string, string | null>>>({});
+  const voice = createBrowserCommentVoice();
   let received = false;
   let host: HTMLDivElement | undefined;
   let frame = 0;
   let lastHeight = -1;
   let lastKey: string | null = null;
 
+  function setVoiceError(key: string, message: string | null) {
+    setVoiceErrors((current) => ({ ...current, [key]: message }));
+  }
+
+  function voiceErrorFor(key: string): string | null {
+    return voiceErrors()[key] ?? null;
+  }
+
+  function dictationFor(key: string, start: () => void): BrowserCommentDictation {
+    const phase = voice.phase;
+    const own = voice.targetKey === key;
+    return {
+      phase: own ? phase : "idle",
+      elapsedSeconds: voice.elapsedSeconds,
+      modelProgress: voice.modelProgress,
+      blocked: phase !== "idle" && !own,
+      onStart: start,
+      onCancel: voice.onCancel,
+      onFinish: voice.onFinish,
+    };
+  }
+
+  function startComposeVoice(pinId: string) {
+    const key = composeVoiceKey(pinId);
+    voice.onStart({
+      key,
+      draft: () => composeText(),
+      setDraft: (text) => {
+        const current = presentation();
+        if (current?.kind === "compose" && current.pinId === pinId) changeComposeText(text);
+      },
+      showError: (message) => setVoiceError(key, message),
+    });
+  }
+
+  function startReplyVoice(comment: PageComment) {
+    const key = replyVoiceKey(comment.id);
+    voice.onStart({
+      key,
+      draft: () => replyDrafts()[comment.id] ?? "",
+      setDraft: (text) => replyText(comment, text),
+      showError: (message) => setVoiceError(key, message),
+    });
+  }
+
   function apply(next: BrowserCommentPresentation | null) {
+    if (voice.phase !== "idle" && voice.targetKey !== voiceKeyOf(next)) voice.onCancel();
     received = true;
     if (next === null) {
       lastKey = null;
@@ -75,6 +139,7 @@ export function BrowserCommentSurface() {
   }
 
   function close() {
+    voice.onCancel();
     lastKey = null;
     setEditing(false);
     setPresentation(null);
@@ -91,6 +156,7 @@ export function BrowserCommentSurface() {
   function submitCompose() {
     const current = presentation();
     if (current?.kind !== "compose") return;
+    if (voice.phase !== "idle") return;
     if (composeText().trim().length === 0) {
       perform({ type: "cancel", pinId: current.pinId });
     } else {
@@ -116,6 +182,7 @@ export function BrowserCommentSurface() {
   }
 
   function sendReply(comment: PageComment) {
+    if (voice.phase !== "idle") return;
     const text = (replyDrafts()[comment.id] ?? "").trim();
     if (text.length === 0) return;
     perform({ type: "reply", commentId: comment.id, text });
@@ -159,7 +226,13 @@ export function BrowserCommentSurface() {
     const resize = new ResizeObserver(schedule);
     if (host) resize.observe(host);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || presentation()?.kind !== "list") return;
+      if (event.key !== "Escape") return;
+      if (voice.phase !== "idle") {
+        event.preventDefault();
+        voice.onCancel();
+        return;
+      }
+      if (presentation()?.kind !== "list") return;
       event.preventDefault();
       perform({ type: "close" });
       close();
@@ -195,6 +268,8 @@ export function BrowserCommentSurface() {
                     onSubmit={submitCompose}
                     onCancel={cancelCompose}
                     onClose={dismissCompose}
+                    voice={dictationFor(composeVoiceKey(compose().pinId), () => startComposeVoice(compose().pinId))}
+                    voiceError={voiceErrorFor(composeVoiceKey(compose().pinId))}
                   />
                 )}
               </Match>
@@ -212,6 +287,8 @@ export function BrowserCommentSurface() {
                     onReplyText={(text) => replyText(thread().comment, text)}
                     onReply={() => sendReply(thread().comment)}
                     onSendToAgent={(value) => perform({ type: "sendToAgent", value })}
+                    voice={dictationFor(replyVoiceKey(thread().comment.id), () => startReplyVoice(thread().comment))}
+                    voiceError={voiceErrorFor(replyVoiceKey(thread().comment.id))}
                     onSend={() => perform({ type: "sendComment", commentId: thread().comment.id })}
                     onEditStart={() => {
                       setEditText(thread().comment.text);

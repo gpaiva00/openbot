@@ -1,6 +1,7 @@
 import type { PageComment } from "@openbot/contracts/ipc";
 import {
   BrowserCommentComposeCard,
+  type BrowserCommentDictation,
   BrowserCommentListCard,
   BrowserCommentPreviewCard,
   BrowserCommentThreadCard,
@@ -46,7 +47,27 @@ const answered: PageComment = {
   ],
 };
 
-function ThreadCard(props: { value: PageComment }) {
+function dictation(
+  phase: BrowserCommentDictation["phase"],
+  extra: Partial<BrowserCommentDictation> = {},
+): BrowserCommentDictation {
+  return {
+    phase,
+    elapsedSeconds: 0,
+    modelProgress: null,
+    blocked: false,
+    onStart: fn(),
+    onCancel: fn(),
+    onFinish: fn(),
+    ...extra,
+  };
+}
+
+function ThreadCard(props: {
+  value: PageComment;
+  voice?: BrowserCommentDictation | undefined;
+  voiceError?: string | null | undefined;
+}) {
   const [reply, setReply] = createSignal("");
   return (
     <BrowserCommentThreadCard
@@ -69,6 +90,8 @@ function ThreadCard(props: { value: PageComment }) {
       onResolve={fn()}
       onRemove={fn()}
       onClose={fn()}
+      voice={props.voice}
+      voiceError={props.voiceError}
     />
   );
 }
@@ -115,7 +138,84 @@ export const ComposeWithText: Story = {
   ),
 };
 
+export const ComposeVoiceIdle: Story = {
+  render: () => (
+    <BrowserCommentComposeCard
+      label="button “Start comments”"
+      text=""
+      agentName="Chief"
+      maxHeight={420}
+      sendToAgent
+      voice={dictation("idle")}
+      onText={fn()}
+      onSendToAgent={fn()}
+      onSubmit={fn()}
+      onCancel={fn()}
+      onClose={fn()}
+    />
+  ),
+};
+
+export const ComposeVoiceRecording: Story = {
+  render: () => (
+    <BrowserCommentComposeCard
+      label="button “Start comments”"
+      text="Make the state clear."
+      agentName="Chief"
+      maxHeight={420}
+      sendToAgent
+      voice={dictation("recording", { elapsedSeconds: 12 })}
+      onText={fn()}
+      onSendToAgent={fn()}
+      onSubmit={fn()}
+      onCancel={fn()}
+      onClose={fn()}
+    />
+  ),
+};
+
+export const ComposeVoiceTranscribing: Story = {
+  render: () => (
+    <BrowserCommentComposeCard
+      label="button “Start comments”"
+      text="Make the state clear."
+      agentName="Chief"
+      maxHeight={420}
+      sendToAgent
+      voice={dictation("transcribing")}
+      onText={fn()}
+      onSendToAgent={fn()}
+      onSubmit={fn()}
+      onCancel={fn()}
+      onClose={fn()}
+    />
+  ),
+};
+
+export const ComposeVoiceError: Story = {
+  render: () => (
+    <BrowserCommentComposeCard
+      label="button “Start comments”"
+      text=""
+      agentName="Chief"
+      maxHeight={420}
+      sendToAgent
+      voice={dictation("idle")}
+      voiceError="No microphone is available."
+      onText={fn()}
+      onSendToAgent={fn()}
+      onSubmit={fn()}
+      onCancel={fn()}
+      onClose={fn()}
+    />
+  ),
+};
+
 export const Thread: Story = { render: () => <ThreadCard value={comment} /> };
+
+export const ThreadRecording: Story = {
+  render: () => <ThreadCard value={comment} voice={dictation("recording", { elapsedSeconds: 8 })} />,
+};
 
 export const ThreadWithReplies: Story = { render: () => <ThreadCard value={answered} /> };
 
