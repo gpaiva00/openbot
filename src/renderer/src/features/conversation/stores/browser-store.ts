@@ -2284,7 +2284,6 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
     canAnnotateBrowserPage,
     openBrowserComments: openLocalComments,
     performBrowserCommentAction,
-    openBrowserCommentThread: openCommentThread,
     refreshBrowserComments,
     pressBrowserCommentAt,
     hoverBrowserCommentAt,

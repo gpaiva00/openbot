@@ -492,14 +492,14 @@ the panel.
 While a local comment session holds the tab, an agent browser call on that tab waits. The host then
 pauses the session when no compose or thread card is open, or as soon as one closes and at most after
 60 seconds: it removes the markers and the outline, releases the control, keeps the session data and
-emits `annotatePaused` with `paused: true`. The wait is at most 60 seconds, also while the card
+emits `annotatePaused` with `paused: true`. The call of the agent then runs. The wait is at most 60 seconds, also while the card
 records a note. The toolbar button shows that the agent uses the page, and a press during the pause
 goes to the page as usual. Leaving the full view, changing the agent, the
 server or the tab, and closing the window end the local mode and give the control back; the host also
-ends it when the tab closes. When no agent browser call used the tab for 2
+ends it when the tab closes. When no agent browser call used the tab for 6
 seconds and its control session ended, the host takes the control again, restores the markers and the
 same unsaved pin when the document is the same, and emits `annotatePaused` with `paused: false`. It
-does not resume when the person turned the mode off or took another path. A remote holder pauses and resumes the same way. The host also closes a list card on a press on the page and emits `annotateListClosed`.
+does not resume when the person turned the mode off or took another path. A remote holder pauses and resumes the same way.
 
 The routes are `POST /v1/browser/comments/start`, `stop`, `state`, `list`, `list-all`, `create`,
 `update`, `remove`, `resolve`, `reply`, `reply-update`, `reply-remove`, `mark-sent`, `capture`,

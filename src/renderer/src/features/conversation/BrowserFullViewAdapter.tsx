@@ -48,7 +48,6 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     toggleBrowserComments,
     selectBrowserComment,
     performBrowserCommentAction,
-    openBrowserCommentThread,
     pressBrowserCommentAt,
     hoverBrowserCommentAt,
     leaveBrowserCommentHover,
@@ -105,10 +104,6 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
         <BrowserRemoteCommentOverlay
           view={view()}
           onAction={performBrowserCommentAction}
-          onOpenThread={(commentId) => {
-            const tabId = activeBrowserTab()?.id;
-            if (tabId !== undefined) openBrowserCommentThread(tabId, commentId);
-          }}
           onComposeText={setBrowserCommentComposeText}
           voiceEnabled={props.runtime === undefined}
         />

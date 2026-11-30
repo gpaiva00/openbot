@@ -551,7 +551,7 @@ const ANNOTATE_LOCAL_MARKER_COLOR = "#2563eb";
 const ANNOTATE_REMOTE_MARKER_COLOR = "#e11d48";
 const ANNOTATE_MAX_SAVED_MARKERS = 200;
 const ANNOTATE_PAUSE_MAX_WAIT_MS = 60_000;
-const ANNOTATE_RESUME_IDLE_MS = 2_000;
+const ANNOTATE_RESUME_IDLE_MS = 6_000;
 interface BrowserTeachRecording {
   holder: BrowserUserControlHolder;
   startedAt: number;
@@ -2849,16 +2849,18 @@ export class BrowserHost {
     return tab && this.#canUseToolTab(params, tab) ? tabId : null;
   }
 
-  awaitUserControlRelease(tabId: string): Effect.Effect<void> {
+  awaitUserControlRelease(tabId: string): Effect.Effect<boolean> {
     return Effect.suspend(() => {
-      if (!this.#userControlTabIds.has(tabId)) return Effect.void;
+      const yielded = () => !this.#userControlTabIds.has(tabId) && this.#annotations.get(tabId)?.paused === true;
+      if (!this.#userControlTabIds.has(tabId)) return Effect.succeed(yielded());
       this.#requestAnnotatePause(tabId);
-      if (!this.#userControlTabIds.has(tabId)) return Effect.void;
+      if (!this.#userControlTabIds.has(tabId)) return Effect.succeed(yielded());
       const released = Deferred.makeUnsafe<void>();
       const waiters = this.#userControlWaiters.get(tabId) ?? new Set<Deferred.Deferred<void>>();
       this.#userControlWaiters.set(tabId, waiters);
       waiters.add(released);
       return Deferred.await(released).pipe(
+        Effect.map(yielded),
         Effect.ensuring(
           Effect.sync(() => {
             waiters.delete(released);

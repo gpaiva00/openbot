@@ -963,8 +963,12 @@ export class OpenBotToolRouter {
             const userControl = (tabId: string) =>
               this.#browser.awaitUserControlRelease(tabId).pipe(Effect.as(browserUserControlResult()));
             const operation = Effect.gen({ self: this }, function* () {
-              const heldTabId = this.#browser.userControlTabFor(params);
-              if (heldTabId) return yield* userControl(heldTabId);
+              for (
+                let heldTabId = this.#browser.userControlTabFor(params);
+                heldTabId;
+                heldTabId = this.#browser.userControlTabFor(params)
+              )
+                if (!(yield* this.#browser.awaitUserControlRelease(heldTabId))) return browserUserControlResult();
               switch (params.tool) {
                 case "upload_files":
                   return yield* this.#browserUploads.uploadFiles(agentId, params);

@@ -18,7 +18,7 @@ import {
   browserCommentCardOrigin,
 } from "@openbot/ui/features/browser/browser-comment-layout";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { pageCommentNumber } from "../conversation/browser-annotate-message";
 import { createBrowserCommentVoice } from "./browser-comment-voice";
 
@@ -62,7 +62,6 @@ export interface BrowserRemoteCommentsView {
 export interface BrowserRemoteCommentOverlayProps {
   view: BrowserRemoteCommentsView;
   onAction: (action: BrowserCommentAction) => void;
-  onOpenThread: (commentId: string) => void;
   onComposeText: (text: string) => void;
   voiceEnabled: boolean;
 }
@@ -85,8 +84,7 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
   const [replyDrafts, setReplyDrafts] = createSignal<Readonly<Record<string, string>>>({});
   const [voiceErrors, setVoiceErrors] = createSignal<Readonly<Record<string, string | null>>>({});
   let modalOpen = false;
-  const voice = createBrowserCommentVoice();
-  const enabled = () => props.voiceEnabled;
+  const voice = untrack(() => props.voiceEnabled) ? createBrowserCommentVoice() : null;
 
   const commentOf = (commentId: string | null) =>
     commentId === null
@@ -170,7 +168,7 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
   }
 
   function dictationFor(key: string, start: () => void): BrowserCommentDictation | undefined {
-    if (!enabled()) return undefined;
+    if (!voice) return undefined;
     const phase = voice.phase;
     const own = voice.targetKey === key;
     return {
@@ -186,7 +184,7 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
 
   function startComposeVoice(pinId: string) {
     const key = composeVoiceKey(pinId);
-    voice.onStart({
+    voice?.onStart({
       key,
       draft: () => props.view.composeText,
       setDraft: (text) => {
@@ -198,7 +196,7 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
 
   function startReplyVoice(comment: PageComment) {
     const key = replyVoiceKey(comment.id);
-    voice.onStart({
+    voice?.onStart({
       key,
       draft: () => replyDrafts()[comment.id] ?? "",
       setDraft: (text) => setReplyText(comment.id, text),
@@ -219,7 +217,7 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
   const pageCard = createMemo(() => [props.view.composeOpen, props.view.threadCommentId ?? ""].join(":"));
 
   createEffect(openCards, () => {
-    if (voice.phase !== "idle") voice.onCancel();
+    if (voice && voice.phase !== "idle") voice.onCancel();
   });
 
   onSettled(() => {
@@ -236,22 +234,39 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
       if (event.key !== "Escape" || modalOpen) return;
       const target = event.target;
       if (target instanceof Element && target.closest(".ui-action-menu, [role=dialog], [role=alertdialog]")) return;
-      if (voice.phase !== "idle") {
+      if (voice && voice.phase !== "idle") {
         event.preventDefault();
         voice.onCancel();
         return;
       }
-      if (props.view.composeOpen) return;
+      if (event.defaultPrevented && props.view.threadCommentId === null) return;
+      const pinId = props.view.composePinId;
+      if (props.view.threadCommentId === null && props.view.composeOpen && pinId !== null) {
+        event.preventDefault();
+        perform(props.view.composeText.trim().length === 0 ? { type: "cancel", pinId } : { type: "close" });
+        return;
+      }
       if (props.view.threadCommentId !== null || props.view.listOpen) {
         event.preventDefault();
         perform({ type: "close" });
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    const onOutsideKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Node && container?.contains(event.target)) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable=true]")) return;
+      onKeyDown(event);
+      if (event.defaultPrevented) event.stopImmediatePropagation();
+    };
+    const onInsideKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Node && container?.contains(event.target)) onKeyDown(event);
+    };
+    window.addEventListener("keydown", onOutsideKeyDown, true);
+    document.addEventListener("keydown", onInsideKeyDown);
     return () => {
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onOutsideKeyDown, true);
+      document.removeEventListener("keydown", onInsideKeyDown);
       mutation.disconnect();
       canvasObserver?.disconnect();
       surfaceObserver?.disconnect();
@@ -374,10 +389,10 @@ export function BrowserRemoteCommentOverlay(props: BrowserRemoteCommentOverlayPr
               canResolve={props.view.canWrite}
               canSendDrafts={props.view.canWrite}
               onFilter={(scope, includeResolved) => perform({ type: "panelFilter", scope, includeResolved })}
-              onSelect={(commentId) => props.onOpenThread(commentId)}
+              onSelect={(commentId) => perform({ type: "select", commentId })}
               onResolve={(row, resolved) => perform({ type: "resolve", commentId: row.id, resolved })}
-              onEdit={(row) => props.onOpenThread(row.id)}
-              onRemove={(row) => props.onOpenThread(row.id)}
+              onEdit={(row) => perform({ type: "select", commentId: row.id })}
+              onRemove={(row) => perform({ type: "select", commentId: row.id })}
               onSendDrafts={() => perform({ type: "sendDrafts" })}
               onClose={() => perform({ type: "close" })}
             />

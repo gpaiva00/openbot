@@ -1095,12 +1095,18 @@ async function main(): Promise<void> {
           });
         });
       const paused = nextPause();
-      Effect.runFork(host.awaitUserControlRelease(tab.id));
+      const yielded = Effect.runPromise(host.awaitUserControlRelease(tab.id));
       assert.equal(await paused, true, "The comments did not pause for the agent.");
       assert.equal(listed(tab.id)?.userControl, undefined, "A paused comment kept the tab.");
       assert(await waitMarkerGone(), "A paused comment kept its markers.");
       assert.deepEqual(pinsNow(localHolder), await waitPins(1, localHolder), "A pause lost the unsaved pin.");
-      recordCases("annotate-pauses-for-agent", "annotate-pause-keeps-pin", "annotate-pause-removes-markers");
+      assert.equal(await yielded, true, "A pause did not let the tool call run.");
+      recordCases(
+        "annotate-pause-runs-call",
+        "annotate-pauses-for-agent",
+        "annotate-pause-keeps-pin",
+        "annotate-pause-removes-markers",
+      );
 
       const resumed = nextPause();
       assert.equal(await resumed, false, "The comments did not resume.");
