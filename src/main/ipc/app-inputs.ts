@@ -12,6 +12,7 @@ import type {
   AppFontFamily,
   AvatarColor,
   BrowserCommentAction,
+  BrowserCommentListPresentation,
   BrowserCommentPresentation,
   BrowserDockAction,
   BrowserDockFrame,
@@ -342,6 +343,12 @@ export function parseBrowserTakeoverPage(input: unknown): BrowserTakeoverPage {
 export function parseBrowserCommentPresentation(input: unknown): BrowserCommentPresentation | null {
   if (input === null || isBrowserCommentPresentation(input)) return input;
   throw new Error("Browser comment presentation is invalid.");
+}
+
+export function parseBrowserCommentPanelPresentation(input: unknown): BrowserCommentListPresentation | null {
+  const presentation = parseBrowserCommentPresentation(input);
+  if (presentation === null || presentation.kind === "list") return presentation;
+  throw new Error("Browser comment panel presentation is invalid.");
 }
 
 export function parseBrowserCommentAction(input: unknown): BrowserCommentAction {

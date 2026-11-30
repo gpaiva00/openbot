@@ -136,6 +136,27 @@ describe("page comments migration", () => {
     expect(commentTables(db)).toEqual([]);
   });
 
+  it("keeps the edit time of a comment and of a reply", () => {
+    const db = databaseAt(PREVIOUS);
+    migrateOpenBotDatabase(db);
+    insertComment(db, "comment-1");
+    insertReply(db, "reply-1", "comment-1");
+    expect(db.prepare("SELECT edited_at FROM page_comments WHERE comment_id='comment-1'").get()).toEqual({
+      edited_at: null,
+    });
+    expect(db.prepare("SELECT edited_at FROM page_comment_replies WHERE reply_id='reply-1'").get()).toEqual({
+      edited_at: null,
+    });
+    db.prepare("UPDATE page_comments SET edited_at='2026-11-02T11:00:00.000Z' WHERE comment_id='comment-1'").run();
+    db.prepare("UPDATE page_comment_replies SET edited_at='2026-11-02T12:00:00.000Z' WHERE reply_id='reply-1'").run();
+    expect(db.prepare("SELECT edited_at FROM page_comments WHERE comment_id='comment-1'").get()).toEqual({
+      edited_at: "2026-11-02T11:00:00.000Z",
+    });
+    expect(db.prepare("SELECT edited_at FROM page_comment_replies WHERE reply_id='reply-1'").get()).toEqual({
+      edited_at: "2026-11-02T12:00:00.000Z",
+    });
+  });
+
   it("refuses to open the upgraded database in an older application and keeps its rows", () => {
     const db = databaseAt(PREVIOUS);
     seed(db);

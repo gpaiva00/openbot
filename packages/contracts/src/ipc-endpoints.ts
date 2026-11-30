@@ -264,7 +264,11 @@ import type {
   BrowserWindowEvent,
   BrowserWindowModel,
 } from "./ipc-browser";
-import type { BrowserCommentAction, BrowserCommentPresentation } from "./ipc-browser-comment";
+import type {
+  BrowserCommentAction,
+  BrowserCommentListPresentation,
+  BrowserCommentPresentation,
+} from "./ipc-browser-comment";
 import type { BrowserDockAction, BrowserDockFrame, BrowserDockPresentation } from "./ipc-browser-dock";
 import type {
   AgentBrowserProfile,
@@ -530,13 +534,17 @@ import type {
   PageComment,
   PageCommentChange,
   PageCommentCreateInput,
+  PageCommentListAllInput,
+  PageCommentListAllResult,
   PageCommentListInput,
   PageCommentListPagesInput,
   PageCommentMarkSentInput,
   PageCommentPage,
   PageCommentRemoveInput,
+  PageCommentRemoveReplyInput,
   PageCommentReplyInput,
   PageCommentResolveInput,
+  PageCommentUpdateReplyInput,
   PageCommentUpdateTextInput,
 } from "./ipc-page-comments";
 import type { PasswordManagerConnectInput, PasswordManagerId, PasswordManagerStatus } from "./ipc-password-managers";
@@ -988,7 +996,11 @@ export const IPC_ENDPOINTS = {
     publishPresentation: request<BrowserCommentPresentation | null, void>()("browser-comment:publish-presentation"),
     getPresentation: request<undefined, BrowserCommentPresentation | null>()("browser-comment:get-presentation"),
     presentation: event<BrowserCommentPresentation | null>()("browser-comment:presentation"),
+    publishPanel: request<BrowserCommentListPresentation | null, void>()("browser-comment:publish-panel"),
+    getPanel: request<undefined, BrowserCommentListPresentation | null>()("browser-comment:get-panel"),
+    panel: event<BrowserCommentListPresentation | null>()("browser-comment:panel"),
     performAction: request<BrowserCommentAction, void>()("browser-comment:perform-action"),
+    setModal: request<boolean, void>()("browser-comment:set-modal"),
     action: event<BrowserCommentAction>()("browser-comment:action"),
     setHeight: request<number, void>()("browser-comment:set-height"),
   },
@@ -996,7 +1008,10 @@ export const IPC_ENDPOINTS = {
     create: request<PageCommentCreateInput, PageComment>()("page-comments:create"),
     list: request<PageCommentListInput, PageComment[]>()("page-comments:list"),
     listPages: request<PageCommentListPagesInput, PageCommentPage[]>()("page-comments:list-pages"),
+    listAll: request<PageCommentListAllInput, PageCommentListAllResult>()("page-comments:list-all"),
     updateText: request<PageCommentUpdateTextInput, PageComment>()("page-comments:update-text"),
+    updateReply: request<PageCommentUpdateReplyInput, PageComment>()("page-comments:update-reply"),
+    removeReply: request<PageCommentRemoveReplyInput, PageComment>()("page-comments:remove-reply"),
     remove: request<PageCommentRemoveInput, void>()("page-comments:remove"),
     resolve: request<PageCommentResolveInput, PageComment>()("page-comments:resolve"),
     reply: request<PageCommentReplyInput, PageComment>()("page-comments:reply"),

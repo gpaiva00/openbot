@@ -7,3 +7,6 @@
   on. A joined server must also be on the new version.
 - Dictate a page comment or a reply with the microphone button in its card. It uses the voice
   settings of the composer and adds the text to the note without sending it.
+- Refine the page comments: a separate "All comments" panel with page and resolved filters, a
+  compact compose card with an agent chip, speech-pin markers in the agent's colour, inline edit of
+  every comment of the person, a delete modal, and the context of the pressed element.

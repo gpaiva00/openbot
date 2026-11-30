@@ -59,6 +59,7 @@ export function mockPageComments(seed: MockPageCommentSeed = {}): OpenBotDesktop
         messageId: null,
         createdAt: now,
         updatedAt: now,
+        editedAt: null,
         replies: [],
       });
     },
@@ -69,10 +70,37 @@ export function mockPageComments(seed: MockPageCommentSeed = {}): OpenBotDesktop
           .sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       ),
     listPages: async () => structuredClone(pages()),
+    listAll: async ({ includeResolved }) => {
+      const all = [...comments.values()]
+        .filter((comment) => comment.agentId === agentId && (includeResolved || comment.state !== "resolved"))
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      return { comments: structuredClone(all.slice(0, 200)), truncated: all.length > 200 };
+    },
     updateText: async ({ commentId, text }) => {
       const comment = owned(commentId);
-      if (comment.state !== "draft") throw new Error("Only a draft comment can change its text.");
-      return save({ ...comment, text, updatedAt: new Date().toISOString() });
+      const now = new Date().toISOString();
+      return save({ ...comment, text, updatedAt: now, editedAt: now });
+    },
+    updateReply: async ({ commentId, replyId, text }) => {
+      const comment = owned(commentId);
+      const now = new Date().toISOString();
+      const reply = comment.replies.find((item) => item.id === replyId);
+      if (reply?.author !== "user") throw new Error("Only your own reply can change.");
+      return save({
+        ...comment,
+        replies: comment.replies.map((item) => (item.id === replyId ? { ...item, text, editedAt: now } : item)),
+        updatedAt: now,
+      });
+    },
+    removeReply: async ({ commentId, replyId }) => {
+      const comment = owned(commentId);
+      const reply = comment.replies.find((item) => item.id === replyId);
+      if (reply?.author !== "user") throw new Error("Only your own reply can change.");
+      return save({
+        ...comment,
+        replies: comment.replies.filter((item) => item.id !== replyId),
+        updatedAt: new Date().toISOString(),
+      });
     },
     remove: async ({ commentId }) => {
       const comment = owned(commentId);
@@ -91,7 +119,14 @@ export function mockPageComments(seed: MockPageCommentSeed = {}): OpenBotDesktop
         ...comment,
         replies: [
           ...comment.replies,
-          { id: `reply-${comment.replies.length + 1}`, commentId, author: "user", text, createdAt: now },
+          {
+            id: `reply-${comment.replies.length + 1}`,
+            commentId,
+            author: "user",
+            text,
+            createdAt: now,
+            editedAt: null,
+          },
         ],
         updatedAt: now,
       });

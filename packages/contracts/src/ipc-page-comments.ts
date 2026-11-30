@@ -25,6 +25,7 @@ export interface PageCommentReply {
   author: PageCommentReplyAuthor;
   text: string;
   createdAt: string;
+  editedAt: string | null;
 }
 
 export interface PageComment {
@@ -41,6 +42,7 @@ export interface PageComment {
   messageId: string | null;
   createdAt: string;
   updatedAt: string;
+  editedAt: string | null;
   replies: PageCommentReply[];
 }
 
@@ -85,6 +87,16 @@ export interface PageCommentListPagesInput {
   agentId: string;
 }
 
+export interface PageCommentListAllInput {
+  agentId: string;
+  includeResolved: boolean;
+}
+
+export interface PageCommentListAllResult {
+  comments: PageComment[];
+  truncated: boolean;
+}
+
 export interface PageCommentUpdateTextInput {
   commentId: string;
   text: string;
@@ -102,6 +114,17 @@ export interface PageCommentResolveInput {
 export interface PageCommentReplyInput {
   commentId: string;
   text: string;
+}
+
+export interface PageCommentUpdateReplyInput {
+  commentId: string;
+  replyId: string;
+  text: string;
+}
+
+export interface PageCommentRemoveReplyInput {
+  commentId: string;
+  replyId: string;
 }
 
 export interface PageCommentMarkSentInput {
@@ -134,6 +157,14 @@ export function isPageCommentListPagesInput(value: unknown): value is PageCommen
   return hasOnlyKeys(value, ["agentId"]) && isIdentifier(value.agentId);
 }
 
+export function isPageCommentListAllInput(value: unknown): value is PageCommentListAllInput {
+  return (
+    hasOnlyKeys(value, ["agentId", "includeResolved"]) &&
+    isIdentifier(value.agentId) &&
+    isBoolean(value.includeResolved)
+  );
+}
+
 export function isPageCommentUpdateTextInput(value: unknown): value is PageCommentUpdateTextInput {
   return hasOnlyKeys(value, ["commentId", "text"]) && isIdentifier(value.commentId) && isPageCommentNote(value.text);
 }
@@ -152,6 +183,19 @@ export function isPageCommentReplyInput(value: unknown): value is PageCommentRep
   );
 }
 
+export function isPageCommentUpdateReplyInput(value: unknown): value is PageCommentUpdateReplyInput {
+  return (
+    hasOnlyKeys(value, ["commentId", "replyId", "text"]) &&
+    isIdentifier(value.commentId) &&
+    isIdentifier(value.replyId) &&
+    isPageCommentReplyText(value.text)
+  );
+}
+
+export function isPageCommentRemoveReplyInput(value: unknown): value is PageCommentRemoveReplyInput {
+  return hasOnlyKeys(value, ["commentId", "replyId"]) && isIdentifier(value.commentId) && isIdentifier(value.replyId);
+}
+
 export function isPageCommentMarkSentInput(value: unknown): value is PageCommentMarkSentInput {
   return (
     hasOnlyKeys(value, ["commentIds", "messageId"]) &&
@@ -163,12 +207,13 @@ export function isPageCommentMarkSentInput(value: unknown): value is PageComment
 export function isPageCommentReply(value: unknown): value is PageCommentReply {
   return (
     isDynamicRecord(value) &&
-    hasOnlyKeys(value, ["id", "commentId", "author", "text", "createdAt"]) &&
+    hasOnlyKeys(value, ["id", "commentId", "author", "text", "createdAt", "editedAt"]) &&
     isIdentifier(value.id) &&
     isIdentifier(value.commentId) &&
     isPageCommentReplyAuthor(value.author) &&
     isPageCommentReplyText(value.text) &&
-    isBoundedString(value.createdAt, PAGE_COMMENT_LIMITS.time)
+    isBoundedString(value.createdAt, PAGE_COMMENT_LIMITS.time) &&
+    isNullableBoundedString(value.editedAt, PAGE_COMMENT_LIMITS.time)
   );
 }
 
@@ -189,6 +234,7 @@ export function isPageComment(value: unknown): value is PageComment {
       "messageId",
       "createdAt",
       "updatedAt",
+      "editedAt",
       "replies",
     ]) &&
     isIdentifier(value.id) &&
@@ -206,7 +252,17 @@ export function isPageComment(value: unknown): value is PageComment {
     (value.messageId === null || isIdentifier(value.messageId)) &&
     isBoundedString(value.createdAt, PAGE_COMMENT_LIMITS.time) &&
     isBoundedString(value.updatedAt, PAGE_COMMENT_LIMITS.time) &&
+    isNullableBoundedString(value.editedAt, PAGE_COMMENT_LIMITS.time) &&
     isPageCommentReplies(value.replies)
+  );
+}
+
+export function isPageCommentListAllResult(value: unknown): value is PageCommentListAllResult {
+  return (
+    isDynamicRecord(value) &&
+    hasOnlyKeys(value, ["comments", "truncated"]) &&
+    isPageCommentList(value.comments) &&
+    isBoolean(value.truncated)
   );
 }
 

@@ -54,7 +54,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "לא ניתן להוסיף הערות לדף בלשונית הדפדפן הזו.",
   "error.backend.browserAnnotateUnsupported": "המארח המרוחק הזה אינו תומך בהערות על דף.",
   "error.backend.pageCommentMissing": "התגובה הזו כבר לא קיימת.",
-  "error.backend.pageCommentNotDraft": "רק תגובת טיוטה יכולה לשנות את הטקסט שלה.",
   "error.backend.pageCommentLimit": "בדף הזה יש את המספר המרבי של תגובות. הסר אחת כדי להוסיף אחרת.",
   "error.backend.pageCommentReplyLimit": "בתגובה הזו יש את המספר המרבי של תשובות.",
   "error.backend.browserUserControlUnsupported": "המארח המרוחק הזה אינו תומך בשליטה בלשונית דפדפן.",

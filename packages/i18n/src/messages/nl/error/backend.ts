@@ -61,7 +61,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "Je kunt de pagina in dit browsertabblad niet becommentariëren.",
   "error.backend.browserAnnotateUnsupported": "Deze externe host ondersteunt geen opmerkingen op een pagina.",
   "error.backend.pageCommentMissing": "Deze opmerking bestaat niet meer.",
-  "error.backend.pageCommentNotDraft": "Alleen een conceptopmerking kan zijn tekst wijzigen.",
   "error.backend.pageCommentLimit":
     "Deze pagina heeft het maximum aantal opmerkingen. Verwijder er een om er een toe te voegen.",
   "error.backend.pageCommentReplyLimit": "Deze opmerking heeft het maximum aantal antwoorden.",

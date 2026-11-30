@@ -482,6 +482,7 @@ export function createWebConversationRuntime(
     },
     browserComment: {
       publishPresentation: async () => {},
+      publishPanel: async () => {},
       onAction: () => () => {},
     },
     voice: {

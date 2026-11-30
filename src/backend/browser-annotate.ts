@@ -3,6 +3,7 @@ import { BROWSER_ANNOTATE_MAX_PINS } from "@openbot/contracts/team-protocol/brow
 
 export const ANNOTATE_TEXT_CHARACTERS = 120;
 export const BROWSER_ANNOTATE_MARKER_SIZE = 26;
+export const BROWSER_ANNOTATE_CONTEXT_CHARACTERS = 80;
 
 export interface BrowserAnnotateRect {
   x: number;
@@ -14,6 +15,18 @@ export interface BrowserAnnotateRect {
 export interface BrowserAnnotateTarget {
   role: string;
   name?: string;
+}
+
+export function annotateMarkerBox(point: { x: number; y: number }, size = BROWSER_ANNOTATE_MARKER_SIZE) {
+  return { x: point.x, y: point.y - size, width: size, height: size };
+}
+
+export function annotateMarkerContains(
+  point: { x: number; y: number },
+  target: { x: number; y: number },
+  size = BROWSER_ANNOTATE_MARKER_SIZE,
+): boolean {
+  return target.x >= point.x && target.x <= point.x + size && target.y >= point.y - size && target.y <= point.y;
 }
 
 export function addAnnotatePin(

@@ -85,11 +85,21 @@ export interface ConversationRuntime {
     | "onAnnotateListClosed"
     | "takeControl"
   >;
-  browserComment: Pick<OpenBotDesktopApi["browserComment"], "publishPresentation" | "onAction">;
+  browserComment: Pick<OpenBotDesktopApi["browserComment"], "publishPresentation" | "publishPanel" | "onAction">;
   pageComments?:
     | Pick<
         OpenBotDesktopApi["pageComments"],
-        "create" | "list" | "updateText" | "remove" | "resolve" | "reply" | "markSent" | "onChanged"
+        | "create"
+        | "list"
+        | "listAll"
+        | "updateText"
+        | "updateReply"
+        | "removeReply"
+        | "remove"
+        | "resolve"
+        | "reply"
+        | "markSent"
+        | "onChanged"
       >
     | undefined;
   voice: Pick<

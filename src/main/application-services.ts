@@ -1554,7 +1554,7 @@ export async function createApplicationServices({
   const browserComment = new BrowserCommentOverlay({
     mainWindow,
     preloadPath: join(__dirname, "../preload/index.cjs"),
-    load: loadBrowserCommentRenderer,
+    load: (contents, view) => loadBrowserCommentRenderer(contents, view),
     forwardShortcut: (input) => windows.handleQuitShortcut(mainWindow, input) || browser.forwardDockShortcut(input),
     locate: (tabId, pinId) => browser.annotateCard(tabId, pinId, { kind: "local" }),
     locatePreview: (tabId, commentId) => browser.annotatePreview(tabId, commentId, { kind: "local" }),
@@ -1570,6 +1570,7 @@ export async function createApplicationServices({
     },
     closeList: (tabId) => browser.closeAnnotateList(tabId),
     focusPage: (tabId) => browser.focusPage(tabId),
+    setAccent: (tabId, accent) => browser.setAnnotateAccent(tabId, accent),
   });
   browser.setMainPageListener((page) => {
     browserDock.setPage(page);

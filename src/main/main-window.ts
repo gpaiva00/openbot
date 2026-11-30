@@ -947,9 +947,10 @@ export function loadBrowserDockRenderer(contents: WebContents): Promise<void> {
   return contents.loadURL(url.toString());
 }
 
-export function loadBrowserCommentRenderer(contents: WebContents): Promise<void> {
+export function loadBrowserCommentRenderer(contents: WebContents, view: "card" | "panel" = "card"): Promise<void> {
   const url = helperRendererUrl(process.env.ELECTRON_RENDERER_URL);
   url.searchParams.set("surface", "browser-comment");
+  url.searchParams.set("view", view);
   return contents.loadURL(url.toString());
 }
 

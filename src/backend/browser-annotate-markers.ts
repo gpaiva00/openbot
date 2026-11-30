@@ -1,3 +1,4 @@
+import { isHexColor, needsContrastRing, readableInk } from "@openbot/brand/color-contrast";
 import { BROWSER_ANNOTATE_MARKER_SIZE, type BrowserAnnotateRect } from "./browser-annotate";
 import type { BrowserAnnotateAnchor } from "./browser-annotate-anchor";
 
@@ -35,7 +36,7 @@ const MARKER_STYLE: readonly (readonly [string, string])[] = [
   ["margin", "0"],
   ["padding", "0"],
   ["border", "0"],
-  ["border-radius", `${BROWSER_ANNOTATE_MARKER_SIZE}px`],
+  ["border-radius", "50% 50% 50% 0"],
   ["background", "#2563eb"],
   ["box-shadow", "0 0 0 2px #ffffff"],
   ["color", "#ffffff"],
@@ -60,6 +61,11 @@ export function annotateMarkersScript(
   outline: BrowserAnnotateRect | null = null,
   color = "#2563eb",
 ): string {
+  const markerColor = isHexColor(color) ? color.toLowerCase() : "#2563eb";
+  const ink = readableInk(markerColor);
+  const ring = needsContrastRing(markerColor);
+  const rgb = Number.parseInt(markerColor.slice(1), 16);
+  const outlineFill = `rgba(${(rgb >> 16) & 0xff}, ${(rgb >> 8) & 0xff}, ${rgb & 0xff}, 0.12)`;
   const markers = pins.map((pin, index) => ({
     x: pin.x,
     y: pin.y,
@@ -71,8 +77,16 @@ export function annotateMarkersScript(
   const markers = ${JSON.stringify(markers)};
   const outline = ${JSON.stringify(shape)};
   const hostStyle = ${JSON.stringify(HOST_STYLE)};
-  const markerStyle = ${JSON.stringify(MARKER_STYLE)}.map(([name, value]) => [name, name === "background" ? ${JSON.stringify(color)} : value]);
-  const outlineStyle = ${JSON.stringify(OUTLINE_STYLE)};
+  const markerStyle = ${JSON.stringify(MARKER_STYLE)}.map(([name, value]) => {
+    if (name === "background") return [name, ${JSON.stringify(markerColor)}];
+    if (name === "color") return [name, ${JSON.stringify(ink)}];
+    if (name === "box-shadow") return [name, ${JSON.stringify(ring ? "0 0 0 2px #ffffff, 0 0 0 3px #111827" : "0 0 0 2px #ffffff")}];
+    return [name, value];
+  });
+  const outlineStyle = ${JSON.stringify(OUTLINE_STYLE)}.map(([name, value]) => [
+    name,
+    name === "border" ? "2px solid ${markerColor}" : name === "background" ? ${JSON.stringify(outlineFill)} : value,
+  ]);
   const existing = globalThis.${HOST_GLOBAL};
   if (markers.length === 0 && !outline && (!existing || !existing.host)) return true;
   let host = existing && existing.host && existing.host.isConnected ? existing.host : null;
@@ -107,8 +121,8 @@ export function annotateMarkersScript(
     const element = document.createElement("div");
     element.textContent = marker.label;
     for (const [name, value] of markerStyle) element.style.setProperty(name, value, "important");
-    element.style.setProperty("left", String(Math.round(marker.x - scrollX - anchor.left - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
-    element.style.setProperty("top", String(Math.round(marker.y - scrollY - anchor.top - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
+    element.style.setProperty("left", String(Math.round(marker.x - scrollX - anchor.left)) + "px", "important");
+    element.style.setProperty("top", String(Math.round(marker.y - scrollY - anchor.top - ${BROWSER_ANNOTATE_MARKER_SIZE})) + "px", "important");
     if (marker.dot) {
       const dot = document.createElement("span");
       dot.style.setProperty("position", "absolute", "important");
@@ -117,7 +131,7 @@ export function annotateMarkersScript(
       dot.style.setProperty("width", "8px", "important");
       dot.style.setProperty("height", "8px", "important");
       dot.style.setProperty("border-radius", "50%", "important");
-      dot.style.setProperty("background", "#dc2626", "important");
+      dot.style.setProperty("background", ${JSON.stringify(markerColor)}, "important");
       dot.style.setProperty("box-shadow", "0 0 0 1px #ffffff", "important");
       element.appendChild(dot);
     }

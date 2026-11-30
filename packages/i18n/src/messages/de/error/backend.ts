@@ -59,7 +59,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "Du kannst die Seite in diesem Browser-Tab nicht kommentieren.",
   "error.backend.browserAnnotateUnsupported": "Dieser Remote-Host unterstützt keine Kommentare auf einer Seite.",
   "error.backend.pageCommentMissing": "Dieser Kommentar ist nicht mehr vorhanden.",
-  "error.backend.pageCommentNotDraft": "Nur ein Entwurfskommentar kann seinen Text ändern.",
   "error.backend.pageCommentLimit":
     "Diese Seite hat die höchste Zahl an Kommentaren. Entferne einen, um einen weiteren hinzuzufügen.",
   "error.backend.pageCommentReplyLimit": "Dieser Kommentar hat die höchste Zahl an Antworten.",

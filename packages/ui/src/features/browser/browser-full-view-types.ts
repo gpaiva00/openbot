@@ -41,9 +41,11 @@ export interface BrowserAnnotateBarProps {
 export interface BrowserCommentRow {
   id: string;
   number: number;
+  page: string;
   text: string;
   state: "draft" | "sent" | "resolved";
   replies: number;
+  createdAt: string;
   onPage: boolean;
   answered: boolean;
   hasNewReply: boolean;
@@ -51,6 +53,7 @@ export interface BrowserCommentRow {
 
 export interface BrowserCommentsProps {
   active: boolean;
+  accent: string | null;
   paused: boolean;
   agentName: string;
   unresolvedCount: number;
@@ -83,6 +86,7 @@ export interface BrowserFullViewProps {
   onReload: (tabId: string) => void;
   onStop: (tabId: string) => void;
   onAnnotate?: (() => void) | undefined;
+  annotateInPageMenu?: boolean | undefined;
   onNavigate: (tabId: string, direction: "back" | "forward") => void;
   onOpenAddress: (url: string, tabId: string | undefined) => void;
   onSurface: (element: HTMLDivElement | undefined) => void;

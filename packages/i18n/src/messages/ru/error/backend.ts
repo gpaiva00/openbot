@@ -59,7 +59,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "Вы не можете комментировать страницу в этой вкладке браузера.",
   "error.backend.browserAnnotateUnsupported": "Этот удалённый хост не поддерживает комментарии на странице.",
   "error.backend.pageCommentMissing": "Этот комментарий больше не существует.",
-  "error.backend.pageCommentNotDraft": "Изменить текст можно только у черновика комментария.",
   "error.backend.pageCommentLimit":
     "На этой странице максимальное число комментариев. Удалите один, чтобы добавить ещё.",
   "error.backend.pageCommentReplyLimit": "У этого комментария максимальное число ответов.",

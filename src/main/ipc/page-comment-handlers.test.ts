@@ -54,6 +54,7 @@ const COMMENT: PageComment = {
   messageId: null,
   createdAt: "2026-11-02T09:00:00.000Z",
   updatedAt: "2026-11-02T09:00:00.000Z",
+  editedAt: null,
   replies: [],
 };
 
@@ -71,7 +72,10 @@ function register(options: RegisterOptions = {}) {
   const created: Array<{ target: unknown; text: string }> = [];
   const listed: Array<{ agentId: string; page: string }> = [];
   const pages: string[] = [];
+  const all: Array<{ agentId: string; includeResolved: boolean }> = [];
   const texts: string[] = [];
+  const replyTexts: string[] = [];
+  const removedReplies: string[] = [];
   const removed: string[] = [];
   const resolved: Array<{ commentId: string; resolved: boolean }> = [];
   const replies: Array<{ commentId: string; author: string; text: string }> = [];
@@ -92,12 +96,24 @@ function register(options: RegisterOptions = {}) {
         pages.push(agentId);
         return Effect.succeed([]);
       },
+      listAll: (agentId, includeResolved) => {
+        all.push({ agentId, includeResolved });
+        return Effect.succeed({ comments: [COMMENT], truncated: false });
+      },
       get: (commentId) =>
         current !== null && current.id === commentId
           ? Effect.succeed(current)
           : Effect.fail(new PageCommentError({ code: "missing", message: "This comment no longer exists." })),
       updateText: (commentId, text) => {
         texts.push(`${commentId}:${text}`);
+        return Effect.succeed(COMMENT);
+      },
+      updateReply: (commentId, replyId, text) => {
+        replyTexts.push(`${commentId}:${replyId}:${text}`);
+        return Effect.succeed(COMMENT);
+      },
+      removeReply: (commentId, replyId) => {
+        removedReplies.push(`${commentId}:${replyId}`);
         return Effect.succeed(COMMENT);
       },
       remove: (commentId) => {
@@ -136,7 +152,7 @@ function register(options: RegisterOptions = {}) {
     if (!listener) throw new Error(`No handler for ${name}.`);
     return listener(event(senderId), payload);
   };
-  return { created, listed, pages, texts, removed, resolved, replies, sent, call };
+  return { created, listed, pages, all, texts, replyTexts, removedReplies, removed, resolved, replies, sent, call };
 }
 
 beforeEach(() => registrations.clear());
@@ -169,25 +185,41 @@ describe("page comment handlers", () => {
   });
 
   it("lists the pages of an agent that belongs to this server", async () => {
-    const { pages, call } = register();
+    const { pages, all, call } = register();
     expect(await call("listPages", MAIN_ID, { agentId: "chief" })).toEqual([]);
     expect(pages).toEqual(["chief"]);
     expect(() => call("listPages", MAIN_ID, { agentId: "other" })).toThrow("Unknown agent.");
+    expect(await call("listAll", MAIN_ID, { agentId: "chief", includeResolved: true })).toEqual({
+      comments: [COMMENT],
+      truncated: false,
+    });
+    expect(all).toEqual([{ agentId: "chief", includeResolved: true }]);
+    expect(() => call("listAll", MAIN_ID, { agentId: "chief" })).toThrow("Invalid page comment list all request.");
   });
 
   it("changes, removes, resolves and answers only a comment of an agent of this server", async () => {
-    const { texts, removed, resolved, replies, call } = register();
+    const { texts, replyTexts, removedReplies, removed, resolved, replies, call } = register();
     await call("updateText", MAIN_ID, { commentId: "comment-1", text: "New text." });
+    await call("updateReply", MAIN_ID, { commentId: "comment-1", replyId: "reply-1", text: "New reply." });
+    await call("removeReply", MAIN_ID, { commentId: "comment-1", replyId: "reply-1" });
     await call("remove", MAIN_ID, { commentId: "comment-1" });
     await call("resolve", MAIN_ID, { commentId: "comment-1", resolved: true });
     await call("reply", MAIN_ID, { commentId: "comment-1", text: "Fixed." });
     expect(texts).toEqual(["comment-1:New text."]);
+    expect(replyTexts).toEqual(["comment-1:reply-1:New reply."]);
+    expect(removedReplies).toEqual(["comment-1:reply-1"]);
     expect(removed).toEqual(["comment-1"]);
     expect(resolved).toEqual([{ commentId: "comment-1", resolved: true }]);
     expect(replies).toEqual([{ commentId: "comment-1", author: "user", text: "Fixed." }]);
 
     const foreign = register({ comment: { ...COMMENT, agentId: "previous" } });
     await expect(foreign.call("updateText", MAIN_ID, { commentId: "comment-1", text: "New text." })).rejects.toThrow(
+      "Unknown agent.",
+    );
+    await expect(
+      foreign.call("updateReply", MAIN_ID, { commentId: "comment-1", replyId: "reply-1", text: "New reply." }),
+    ).rejects.toThrow("Unknown agent.");
+    await expect(foreign.call("removeReply", MAIN_ID, { commentId: "comment-1", replyId: "reply-1" })).rejects.toThrow(
       "Unknown agent.",
     );
     await expect(foreign.call("remove", MAIN_ID, { commentId: "comment-1" })).rejects.toThrow("Unknown agent.");

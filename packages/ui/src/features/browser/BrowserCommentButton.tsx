@@ -1,4 +1,4 @@
-import { Button, ChevronDown, MessageSquareText } from "@openbot/ui";
+import { Button, ChevronDown, MessageCircle } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { Show } from "solid-js";
 import type { BrowserCommentsProps } from "./browser-full-view-types";
@@ -10,7 +10,7 @@ export function BrowserCommentButton(props: { comments: BrowserCommentsProps }) 
       ? t("browser.comment.paused", { name: props.comments.agentName })
       : t("browser.comment.toggle");
   return (
-    <div class="browser-comment-control">
+    <div class="browser-comment-control" style={{ "--browser-comment-accent": props.comments.accent ?? "#2563eb" }}>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -21,7 +21,7 @@ export function BrowserCommentButton(props: { comments: BrowserCommentsProps }) 
         data-paused={props.comments.paused ? "" : undefined}
         onClick={() => props.comments.onToggle()}
       >
-        <MessageSquareText aria-hidden="true" />
+        <MessageCircle aria-hidden="true" />
         <Show when={props.comments.unresolvedCount > 0}>
           <span class="browser-comment-dot" aria-hidden="true" />
         </Show>
@@ -33,7 +33,7 @@ export function BrowserCommentButton(props: { comments: BrowserCommentsProps }) 
         title={t("browser.comment.showAll", { count: props.comments.unresolvedCount })}
         onClick={() => props.comments.onShowList()}
       >
-        <ChevronDown aria-hidden="true" />
+        <ChevronDown class="browser-comment-chevron" aria-hidden="true" />
       </Button>
     </div>
   );

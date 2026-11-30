@@ -727,6 +727,7 @@ body[data-browser-full-view] .app-frame {
 }
 
 .browser-comment-control {
+  --browser-comment-accent: var(--openbot-accent);
   display: flex;
   flex: none;
   align-items: center;
@@ -744,11 +745,11 @@ body[data-browser-full-view] .app-frame {
   width: 6px;
   height: 6px;
   border-radius: var(--openbot-radius-pill);
-  background: var(--openbot-accent);
+  background: var(--browser-comment-accent);
 }
 
 .browser-comment-control button[data-active] {
-  color: var(--openbot-accent);
+  color: var(--browser-comment-accent);
 }
 
 .browser-comment-list {
@@ -784,45 +785,6 @@ body[data-browser-full-view] .app-frame {
   list-style: none;
 }
 
-.ui-button.browser-comment-row {
-  display: flex;
-  width: 100%;
-  height: auto;
-  min-width: 0;
-  justify-content: flex-start;
-  align-items: flex-start;
-  gap: var(--openbot-space-2);
-  padding: var(--openbot-space-1-5) var(--openbot-space-2);
-  border: 0;
-  border-radius: var(--openbot-radius-control);
-  background: transparent;
-  color: inherit;
-  font-weight: inherit;
-  text-align: start;
-  white-space: normal;
-  cursor: pointer;
-}
-
-.ui-button.browser-comment-row:hover,
-.ui-button.browser-comment-row:focus-visible {
-  background: var(--openbot-bg-control-hover);
-}
-
-.browser-comment-row-number {
-  min-width: 1.5em;
-  color: var(--openbot-text-muted);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-.browser-comment-row-main {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .browser-comment-row-text {
   overflow: hidden;
   display: -webkit-box;
@@ -833,11 +795,4 @@ body[data-browser-full-view] .app-frame {
 .browser-comment-row-meta {
   color: var(--openbot-text-muted);
   font-size: var(--openbot-text-xs);
-}
-
-.browser-comment-resolved summary {
-  padding: var(--openbot-space-1) var(--openbot-space-2);
-  color: var(--openbot-text-secondary);
-  font-size: var(--openbot-text-sm);
-  cursor: pointer;
 }

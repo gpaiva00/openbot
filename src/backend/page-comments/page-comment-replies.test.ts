@@ -1,7 +1,11 @@
+import { DatabaseSync } from "node:sqlite";
 import type { PageComment } from "@openbot/contracts/ipc";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { migrateOpenBotDatabase } from "../openbot-database-schema";
 import { replyPageCommentsToolSchema } from "../openbot-tools";
 import { pageCommentReplyRefusal, pageCommentReplyStatus } from "./page-comment-replies";
+import { PageCommentStore } from "./page-comment-store";
 
 const comment: PageComment = {
   id: "comment-1",
@@ -17,6 +21,7 @@ const comment: PageComment = {
   messageId: "message-1",
   createdAt: "2026-11-02T09:00:00.000Z",
   updatedAt: "2026-11-02T09:00:00.000Z",
+  editedAt: null,
   replies: [],
 };
 
@@ -59,5 +64,83 @@ describe("page comment replies", () => {
       replyPageCommentsToolSchema.safeParse({ replies: [{ commentId: "comment-1", text: "Done.", extra: true }] })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("page comment store edits", () => {
+  function store(): { store: PageCommentStore; close: () => void } {
+    const database = new DatabaseSync(":memory:");
+    migrateOpenBotDatabase(database);
+    return {
+      store: new PageCommentStore({
+        database: { connection: database },
+        now: () => new Date("2026-11-02T09:00:00.000Z"),
+      }),
+      close: () => database.close(),
+    };
+  }
+
+  it("refuses an edit or a removal of an agent reply and keeps the reply", async () => {
+    const opened = store();
+    try {
+      const created = await Effect.runPromise(
+        opened.store.create(
+          {
+            agentId: "chief",
+            page: "https://shop.example/orders",
+            x: 12,
+            y: 34,
+            role: "button",
+            name: "Buy",
+            anchor: null,
+          },
+          "Change this.",
+        ),
+      );
+      await Effect.runPromise(opened.store.addReply(created.id, "agent", "I changed it."));
+      const before = await Effect.runPromise(opened.store.get(created.id));
+      const reply = before.replies[0];
+      if (!reply) throw new Error("The agent reply is missing.");
+      await expect(Effect.runPromise(opened.store.updateReply(created.id, reply.id, "Edit."))).rejects.toThrow(
+        "Only your own reply can change.",
+      );
+      await expect(Effect.runPromise(opened.store.removeReply(created.id, reply.id))).rejects.toThrow(
+        "Only your own reply can change.",
+      );
+      const after = await Effect.runPromise(opened.store.get(created.id));
+      expect(after.replies).toEqual(before.replies);
+    } finally {
+      opened.close();
+    }
+  });
+
+  it("edits a sent comment and keeps its state and message", async () => {
+    const opened = store();
+    try {
+      const created = await Effect.runPromise(
+        opened.store.create(
+          {
+            agentId: "chief",
+            page: "https://shop.example/orders",
+            x: 12,
+            y: 34,
+            role: "button",
+            name: "Buy",
+            anchor: null,
+          },
+          "Change this.",
+        ),
+      );
+      await Effect.runPromise(opened.store.markSent("chief", [created.id], "message-1"));
+      const edited = await Effect.runPromise(opened.store.updateText(created.id, "Change that."));
+      expect(edited).toMatchObject({
+        text: "Change that.",
+        state: "sent",
+        messageId: "message-1",
+        editedAt: "2026-11-02T09:00:00.000Z",
+      });
+    } finally {
+      opened.close();
+    }
   });
 });

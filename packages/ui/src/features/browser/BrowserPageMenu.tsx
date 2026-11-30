@@ -57,7 +57,7 @@ export function BrowserPageMenu(props: { view: BrowserFullViewProps; narrow: boo
             </Show>
             <DropdownMenu.Separator />
           </Show>
-          <Show when={props.view.onAnnotate}>
+          <Show when={props.view.annotateInPageMenu === true ? props.view.onAnnotate : undefined}>
             {(annotate) => (
               <DropdownMenu.Item disabled={!tab()} onSelect={() => annotate()()}>
                 {t("browser.annotate.menu")}

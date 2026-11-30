@@ -114,22 +114,27 @@ export const PageComments: Story = {
   args: {
     comments: {
       active: false,
+      accent: null,
       unresolvedCount: 2,
       rows: [
         {
           id: "comment-1",
           number: 1,
+          page: "https://openbot.run/docs",
           text: "Put the count next to the title.",
           state: "draft",
           replies: 0,
+          createdAt: "2026-11-02T09:00:00.000Z",
           onPage: true,
         },
         {
           id: "comment-2",
           number: 2,
+          page: "https://openbot.run/docs",
           text: "The last answer is missing.",
           state: "sent",
           replies: 2,
+          createdAt: "2026-11-02T08:00:00.000Z",
           onPage: false,
         },
       ],

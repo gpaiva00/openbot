@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./bloub-avatar": "./src/bloub-avatar.ts",
+    "./color-contrast": "./src/color-contrast.ts",
     "./bloub-avatar-motion": "./src/bloub-avatar-motion.ts",
     "./chat-colors": "./src/chat-colors.ts",
     "./chat-backdrop-scenes": "./src/chat-backdrop-scenes.ts",

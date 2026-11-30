@@ -108,6 +108,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     if (!current) return undefined;
     return {
       active: current.active,
+      accent: current.accent,
       paused: current.paused,
       agentName: current.agentName,
       unresolvedCount: current.unresolvedCount,
@@ -169,6 +170,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
       onReload={(tabId) => void reloadBrowserTab(tabId)}
       onStop={(tabId) => void stopBrowserTab(tabId)}
       onAnnotate={canAnnotateBrowserPage() ? () => void openBrowserAnnotate() : undefined}
+      annotateInPageMenu={props.server?.kind === "remote"}
       onNavigate={(tabId, direction) => void navigateBrowserTab(tabId, direction)}
       onOpenAddress={(url, tabId) => void openBrowserAddress(url, tabId === undefined)}
       canEnterPip={browserCanDetach()}

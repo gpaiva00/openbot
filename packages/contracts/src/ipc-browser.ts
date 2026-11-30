@@ -74,6 +74,7 @@ export interface BrowserAnnotatePin {
   y: number;
   role?: string;
   name?: string;
+  context?: string;
 }
 
 export interface BrowserAnnotateRemoveInput {

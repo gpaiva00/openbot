@@ -341,7 +341,7 @@ function annotatePins(value: unknown, maximum = BROWSER_ANNOTATE_MAX_PINS): Brow
   }
   return value.map((entry) => {
     const pin = decodeRecord(entry, "browser annotate pin");
-    const { x, y, role, name } = pin;
+    const { x, y, role, name, context } = pin;
     if (!isNumber(x) || !Number.isFinite(x) || x < 0) throw new Error("Invalid browser annotate point.");
     if (!isNumber(y) || !Number.isFinite(y) || y < 0) throw new Error("Invalid browser annotate point.");
     return {
@@ -350,6 +350,7 @@ function annotatePins(value: unknown, maximum = BROWSER_ANNOTATE_MAX_PINS): Brow
       y,
       ...(role === undefined ? {} : { role: annotateText(role) }),
       ...(name === undefined ? {} : { name: annotateText(name) }),
+      ...(context === undefined ? {} : { context: annotateText(context) }),
     };
   });
 }

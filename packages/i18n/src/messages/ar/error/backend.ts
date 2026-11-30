@@ -55,7 +55,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "لا يمكنك التعليق على الصفحة في علامة تبويب المتصفح هذه.",
   "error.backend.browserAnnotateUnsupported": "لا يدعم هذا المضيف البعيد التعليقات على صفحة.",
   "error.backend.pageCommentMissing": "لم يعد هذا التعليق موجودًا.",
-  "error.backend.pageCommentNotDraft": "يمكن تغيير نص التعليق المسودة فقط.",
   "error.backend.pageCommentLimit": "تحتوي هذه الصفحة على أكبر عدد ممكن من التعليقات. أزل تعليقًا لإضافة آخر.",
   "error.backend.pageCommentReplyLimit": "يحتوي هذا التعليق على أكبر عدد ممكن من الردود.",
   "error.backend.browserUserControlUnsupported": "لا يدعم هذا المضيف البعيد التحكم في علامة تبويب المتصفح.",

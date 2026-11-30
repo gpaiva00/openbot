@@ -4,6 +4,7 @@ import {
   decodePageComment,
   decodePageCommentChange,
   decodePageCommentList,
+  decodePageCommentListAll,
   decodePageCommentPages,
 } from "./page-comment-decoding";
 
@@ -13,6 +14,7 @@ const REPLY: PageCommentReply = {
   author: "user",
   text: "Done 界",
   createdAt: "2026-11-02T10:00:00.000Z",
+  editedAt: null,
 };
 
 const COMMENT: PageComment = {
@@ -29,6 +31,7 @@ const COMMENT: PageComment = {
   messageId: "message-1",
   createdAt: "2026-11-02T09:00:00.000Z",
   updatedAt: "2026-11-02T09:00:00.000Z",
+  editedAt: "2026-11-02T09:30:00.000Z",
   replies: [REPLY],
 };
 
@@ -44,6 +47,10 @@ describe("Page comment decoding", () => {
     expect(decodePageCommentChange({ agentId: "chief", page: COMMENT.page })).toEqual({
       agentId: "chief",
       page: COMMENT.page,
+    });
+    expect(decodePageCommentListAll({ comments: [COMMENT], truncated: true })).toEqual({
+      comments: [COMMENT],
+      truncated: true,
     });
   });
 
@@ -67,6 +74,8 @@ describe("Page comment decoding", () => {
     ["an empty note", { ...COMMENT, text: "" }],
     ["an extra field", { ...COMMENT, pinId: "pin-1" }],
     ["a missing reply list", { ...COMMENT, replies: undefined }],
+    ["a missing edit time", { ...COMMENT, editedAt: undefined }],
+    ["a reply without an edit time", { ...COMMENT, replies: [{ ...REPLY, editedAt: undefined }] }],
     ["a reply of a missing comment", { ...COMMENT, replies: [{ ...REPLY, commentId: "" }] }],
   ])("refuses %s", (_label, value) => {
     expect(() => decodePageComment(value)).toThrow("Invalid page comment response.");
@@ -95,6 +104,9 @@ describe("Page comment decoding", () => {
     expect(() => decodePageCommentChange({ agentId: "chief" })).toThrow("Invalid page comment change.");
     expect(() => decodePageCommentChange({ agentId: "chief", page: COMMENT.page, extra: 1 })).toThrow(
       "Invalid page comment change.",
+    );
+    expect(() => decodePageCommentListAll({ comments: [COMMENT], truncated: "yes" })).toThrow(
+      "Invalid page comment list all response.",
     );
   });
 });

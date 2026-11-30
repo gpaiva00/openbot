@@ -7,6 +7,7 @@ import {
   browserCommentText,
   pageCommentNumber,
 } from "./browser-annotate-message";
+import { browserCommentViewHeight, commentNeedsNavigation, commentSelectionState } from "./browser-comment-state";
 
 const t = translateFor("en");
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
@@ -96,12 +97,14 @@ function comment(id: string, text: string, replies: { author: "agent" | "user"; 
     messageId: null,
     createdAt: "2026-11-02T09:00:00.000Z",
     updatedAt: "2026-11-02T09:00:00.000Z",
+    editedAt: null,
     replies: replies.map((reply, index) => ({
       id: `reply-${index + 1}`,
       commentId: id,
       author: reply.author,
       text: reply.text,
       createdAt: "2026-11-02T09:00:00.000Z",
+      editedAt: null,
     })),
   };
 }
@@ -178,5 +181,39 @@ describe("the page comment number", () => {
     expect(pageCommentNumber(comments, second.id)).toBe(2);
     expect(pageCommentNumber(comments, third.id)).toBe(3);
     expect(pageCommentNumber(comments, resolved.id)).toBe(0);
+  });
+});
+
+describe("the page comment panel selection", () => {
+  it("opens the thread of a row and keeps the panel open", () => {
+    const state = {
+      listOpen: true,
+      composeOpen: true,
+      threadCommentId: null,
+      previewCommentId: "preview-1",
+      other: "kept",
+    };
+    expect(commentSelectionState(state, "comment-1")).toEqual({
+      listOpen: true,
+      composeOpen: false,
+      threadCommentId: "comment-1",
+      previewCommentId: null,
+      other: "kept",
+    });
+  });
+
+  it("navigates only when the comment is on another page", () => {
+    expect(commentNeedsNavigation("https://shop.example/orders", "https://shop.example/orders")).toBe(false);
+    expect(commentNeedsNavigation("https://shop.example/orders", "https://shop.example/cart")).toBe(true);
+    expect(commentNeedsNavigation(null, "https://shop.example/cart")).toBe(false);
+  });
+});
+
+describe("the comment overlay height", () => {
+  it("is the card or the open menu, and shrinks when both are gone", () => {
+    expect(browserCommentViewHeight(153, [], 600)).toBe(153);
+    expect(browserCommentViewHeight(153, [300], 600)).toBe(300);
+    expect(browserCommentViewHeight(153, [], 120)).toBe(120);
+    expect(browserCommentViewHeight(0, [], 600)).toBe(0);
   });
 });

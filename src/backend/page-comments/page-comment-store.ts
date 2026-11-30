@@ -5,6 +5,7 @@ import {
   PAGE_COMMENT_REPLY_AUTHORS,
   PAGE_COMMENT_STATES,
   type PageComment,
+  type PageCommentListAllResult,
   type PageCommentPage,
   type PageCommentReply,
   type PageCommentReplyAuthor,
@@ -32,11 +33,14 @@ export class PageCommentError extends Schema.TaggedError<PageCommentError>()("Pa
 
 export interface PageCommentOperations {
   list(agentId: string, page: string): Effect.Effect<PageComment[], PageCommentError>;
+  listAll(agentId: string, includeResolved: boolean): Effect.Effect<PageCommentListAllResult, PageCommentError>;
   savedMarkers(agentId: string, page: string): BrowserAnnotateMarker[];
   listPages(agentId: string): Effect.Effect<PageCommentPage[], PageCommentError>;
   get(commentId: string): Effect.Effect<PageComment, PageCommentError>;
   create(target: PageCommentTarget, text: string): Effect.Effect<PageComment, PageCommentError>;
   updateText(commentId: string, text: string): Effect.Effect<PageComment, PageCommentError>;
+  updateReply(commentId: string, replyId: string, text: string): Effect.Effect<PageComment, PageCommentError>;
+  removeReply(commentId: string, replyId: string): Effect.Effect<PageComment, PageCommentError>;
   remove(commentId: string): Effect.Effect<void, PageCommentError>;
   markSent(agentId: string, commentIds: readonly string[], messageId: string): Effect.Effect<void, PageCommentError>;
   resolve(commentId: string, resolved: boolean): Effect.Effect<PageComment, PageCommentError>;
@@ -48,7 +52,7 @@ export interface PageCommentOperations {
 }
 
 export interface PageCommentStoreOptions {
-  database: OpenBotDatabase;
+  database: Pick<OpenBotDatabase, "connection">;
   now?: () => Date;
 }
 
@@ -71,10 +75,11 @@ function attempt<A>(work: () => A): Effect.Effect<A, PageCommentError> {
 }
 
 const COMMENT_COLUMNS = `comment_id, agent_id, page, x, y, role, name, anchor, text, state, message_id,
-  created_at, updated_at`;
+  created_at, updated_at, edited_at`;
+const LIST_ALL_LIMIT = PAGE_COMMENT_LIMITS.commentsPerPage;
 
 export class PageCommentStore implements PageCommentOperations {
-  readonly #database: OpenBotDatabase;
+  readonly #database: Pick<OpenBotDatabase, "connection">;
   readonly #now: () => Date;
   readonly #listeners = new Set<(agentId: string, page: string) => void>();
   readonly #replyListeners = new Set<(change: { agentId: string; page: string; commentId: string }) => void>();
@@ -122,6 +127,31 @@ export class PageCommentStore implements PageCommentOperations {
     page: string,
   ): Effect.fn.Return<PageComment[], PageCommentError> {
     return yield* attempt(() => this.#comments(agentId, page));
+  });
+
+  readonly listAll = Effect.fn("PageCommentStore.listAll")(function* (
+    this: PageCommentStore,
+    agentId: string,
+    includeResolved: boolean,
+  ): Effect.fn.Return<PageCommentListAllResult, PageCommentError> {
+    return yield* attempt(() => {
+      const rows = databaseRows(
+        this.#db
+          .prepare(
+            `SELECT ${COMMENT_COLUMNS} FROM page_comments
+             WHERE agent_id = ? AND (? = 1 OR state != 'resolved')
+             ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+          )
+          .all(agentId, includeResolved ? 1 : 0, LIST_ALL_LIMIT + 1),
+      ).map(decodeCommentRecord);
+      const truncated = rows.length > LIST_ALL_LIMIT;
+      const records = rows.slice(0, LIST_ALL_LIMIT);
+      const replies = this.#replies(records.map((record) => record.commentId));
+      return {
+        comments: records.map((record) => ({ ...toComment(record), replies: replies.get(record.commentId) ?? [] })),
+        truncated,
+      };
+    });
   });
 
   readonly listPages = Effect.fn("PageCommentStore.listPages")(function* (
@@ -209,14 +239,70 @@ export class PageCommentStore implements PageCommentOperations {
       const now = this.#now().toISOString();
       return this.#transaction(() => {
         const comment = this.#record(commentId);
-        if (comment.state !== "draft")
+        this.#db
+          .prepare("UPDATE page_comments SET text = ?, updated_at = ?, edited_at = ? WHERE comment_id = ?")
+          .run(text.trim(), now, now, commentId);
+        return { agentId: comment.agentId, page: comment.page };
+      });
+    });
+    this.#publish(changed);
+    return yield* attempt(() => this.#comment(commentId));
+  });
+
+  readonly updateReply = Effect.fn("PageCommentStore.updateReply")(function* (
+    this: PageCommentStore,
+    commentId: string,
+    replyId: string,
+    text: string,
+  ): Effect.fn.Return<PageComment, PageCommentError> {
+    const changed = yield* attempt(() => {
+      const now = this.#now().toISOString();
+      return this.#transaction(() => {
+        const comment = this.#record(commentId);
+        const reply = databaseRow(
+          this.#db
+            .prepare("SELECT author FROM page_comment_replies WHERE reply_id = ? AND comment_id = ?")
+            .get(replyId, commentId),
+        );
+        if (!reply) throw missing();
+        if (checkedColumn(reply, "author", PAGE_COMMENT_REPLY_AUTHORS) !== "user")
           throw new PageCommentError({
             code: "refused",
-            message: sourceText("error.backend.pageCommentNotDraft"),
+            message: sourceText("error.backend.pageCommentReplyAuthor"),
           });
         this.#db
-          .prepare("UPDATE page_comments SET text = ?, updated_at = ? WHERE comment_id = ?")
-          .run(text.trim(), now, commentId);
+          .prepare("UPDATE page_comment_replies SET text = ?, edited_at = ? WHERE reply_id = ?")
+          .run(text.trim(), now, replyId);
+        this.#db.prepare("UPDATE page_comments SET updated_at = ? WHERE comment_id = ?").run(now, commentId);
+        return { agentId: comment.agentId, page: comment.page };
+      });
+    });
+    this.#publish(changed);
+    return yield* attempt(() => this.#comment(commentId));
+  });
+
+  readonly removeReply = Effect.fn("PageCommentStore.removeReply")(function* (
+    this: PageCommentStore,
+    commentId: string,
+    replyId: string,
+  ): Effect.fn.Return<PageComment, PageCommentError> {
+    const changed = yield* attempt(() => {
+      const now = this.#now().toISOString();
+      return this.#transaction(() => {
+        const comment = this.#record(commentId);
+        const reply = databaseRow(
+          this.#db
+            .prepare("SELECT author FROM page_comment_replies WHERE reply_id = ? AND comment_id = ?")
+            .get(replyId, commentId),
+        );
+        if (!reply) throw missing();
+        if (checkedColumn(reply, "author", PAGE_COMMENT_REPLY_AUTHORS) !== "user")
+          throw new PageCommentError({
+            code: "refused",
+            message: sourceText("error.backend.pageCommentReplyAuthor"),
+          });
+        this.#db.prepare("DELETE FROM page_comment_replies WHERE reply_id = ?").run(replyId);
+        this.#db.prepare("UPDATE page_comments SET updated_at = ? WHERE comment_id = ?").run(now, commentId);
         return { agentId: comment.agentId, page: comment.page };
       });
     });
@@ -302,7 +388,7 @@ export class PageCommentStore implements PageCommentOperations {
           throw replyLimit();
         this.#db
           .prepare(
-            "INSERT INTO page_comment_replies (reply_id, comment_id, author, text, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO page_comment_replies (reply_id, comment_id, author, text, created_at, edited_at) VALUES (?, ?, ?, ?, ?, NULL)",
           )
           .run(randomUUID(), commentId, author, text.trim(), now);
         this.#db.prepare("UPDATE page_comments SET updated_at = ? WHERE comment_id = ?").run(now, commentId);
@@ -356,7 +442,7 @@ export class PageCommentStore implements PageCommentOperations {
     for (const row of databaseRows(
       this.#db
         .prepare(
-          `SELECT reply_id, comment_id, author, text, created_at FROM page_comment_replies
+          `SELECT reply_id, comment_id, author, text, created_at, edited_at FROM page_comment_replies
            WHERE comment_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid`,
         )
         .all(JSON.stringify(commentIds)),
@@ -367,6 +453,7 @@ export class PageCommentStore implements PageCommentOperations {
         author: checkedColumn(row, "author", PAGE_COMMENT_REPLY_AUTHORS),
         text: requiredStringColumn(row, "text"),
         createdAt: requiredStringColumn(row, "created_at"),
+        editedAt: optionalStringColumn(row, "edited_at"),
       };
       const list = replies.get(reply.commentId);
       if (list) list.push(reply);
@@ -401,6 +488,7 @@ interface PageCommentRecord {
   messageId: string | null;
   createdAt: string;
   updatedAt: string;
+  editedAt: string | null;
 }
 
 function decodeCommentRecord(row: DynamicRecord): PageCommentRecord {
@@ -418,6 +506,7 @@ function decodeCommentRecord(row: DynamicRecord): PageCommentRecord {
     messageId: optionalStringColumn(row, "message_id"),
     createdAt: requiredStringColumn(row, "created_at"),
     updatedAt: requiredStringColumn(row, "updated_at"),
+    editedAt: optionalStringColumn(row, "edited_at"),
   };
 }
 
@@ -436,6 +525,7 @@ function toComment(record: PageCommentRecord): PageComment {
     messageId: record.messageId,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    editedAt: record.editedAt,
     replies: [],
   };
 }

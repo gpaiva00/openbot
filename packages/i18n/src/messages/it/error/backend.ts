@@ -58,7 +58,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "Non puoi commentare la pagina in questa scheda del browser.",
   "error.backend.browserAnnotateUnsupported": "Questo host remoto non supporta i commenti su una pagina.",
   "error.backend.pageCommentMissing": "Questo commento non esiste più.",
-  "error.backend.pageCommentNotDraft": "Solo un commento in bozza può cambiare il suo testo.",
   "error.backend.pageCommentLimit": "Questa pagina ha il massimo dei commenti. Rimuovine uno per aggiungerne un altro.",
   "error.backend.pageCommentReplyLimit": "Questo commento ha il massimo delle risposte.",
   "error.backend.browserUserControlUnsupported":

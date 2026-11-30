@@ -9,11 +9,14 @@ import { authorizedHandler, type IpcGroupHandlers } from "./define-ipc-group";
 import {
   parsePageCommentCreate,
   parsePageCommentList,
+  parsePageCommentListAll,
   parsePageCommentListPages,
   parsePageCommentMarkSent,
   parsePageCommentRemove,
+  parsePageCommentRemoveReply,
   parsePageCommentReply,
   parsePageCommentResolve,
+  parsePageCommentUpdateReply,
   parsePageCommentUpdateText,
 } from "./page-comment-inputs";
 
@@ -62,9 +65,21 @@ export function pageCommentIpcHandlers({
         agents.requireAgent(input.agentId);
         return Effect.runPromise(pageComments.listPages(input.agentId));
       }),
+      listAll: authorizedHandler(fromMainRenderer, parsePageCommentListAll, (_event, input) => {
+        agents.requireAgent(input.agentId);
+        return Effect.runPromise(pageComments.listAll(input.agentId, input.includeResolved));
+      }),
       updateText: authorizedHandler(fromMainRenderer, parsePageCommentUpdateText, async (_event, input) => {
         await ownedComment(input.commentId);
         return Effect.runPromise(pageComments.updateText(input.commentId, input.text));
+      }),
+      updateReply: authorizedHandler(fromMainRenderer, parsePageCommentUpdateReply, async (_event, input) => {
+        await ownedComment(input.commentId);
+        return Effect.runPromise(pageComments.updateReply(input.commentId, input.replyId, input.text));
+      }),
+      removeReply: authorizedHandler(fromMainRenderer, parsePageCommentRemoveReply, async (_event, input) => {
+        await ownedComment(input.commentId);
+        return Effect.runPromise(pageComments.removeReply(input.commentId, input.replyId));
       }),
       remove: authorizedHandler(fromMainRenderer, parsePageCommentRemove, async (_event, input) => {
         await ownedComment(input.commentId);

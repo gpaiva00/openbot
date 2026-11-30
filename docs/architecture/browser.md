@@ -315,14 +315,31 @@ needs an agent and also `browser-user-control-v1`, and it is not in a channel an
 is local only in this stage: on a remote server and in the web client the earlier bar and its flow
 stay as they are.
 For a local tab, the address row has a comment toggle with `aria-pressed` and a small chevron button
-before the page menu. A blue dot marks a page with unresolved comments. The toggle turns the mode on
-and off. The chevron button opens a list card over the page at its top right, 340 px wide with the
-same maximum height as the other cards, so the page stays visible. The list has the same rows, the
-resolved group and the send-drafts button. Escape or a press on the page closes it. A press on a row
-turns the mode on, scrolls the page to the marker and opens its thread card. The composer `+` item and
-the page menu item turn the mode on too. A tab with no http(s) page opens the full view with the mode
-waiting, and the mode starts when the tab first shows an http(s) page. There is no bar above a local
-page and the page keeps its full height.
+before the page menu. An accent dot marks a page with unresolved comments. The toggle turns the mode
+on and off. The chevron button opens the comments panel in its own overlay view at the top right of
+the page. The card is a second overlay view, so the panel stays visible while a thread card is open
+at its marker. Both views keep the sender check, the navigation guard, crash handling and teardown,
+and the main process gives each action to the view that can send it. The panel is 340 px wide, as
+high as its content up to the page height less the margins, with its own scroll. The card avoids the
+panel: when it would overlap, it opens on the other side of the marker or moves left of the panel.
+
+The panel head has "All comments", a filter button and a close button. The filter menu has "This
+page" and "All pages" with a check on the choice, and a "Show resolved" checkbox that is off at
+first. The choices stay while the app runs. A row has the person's avatar, name and relative time,
+the agent's small avatar when the comment was sent or the agent answered, the text in at most 4
+lines, the reply count and a "Draft" label. An unread agent reply has an accent dot. A hover or a
+focus shows Resolve and a "…" menu at the right, and the row of the open thread has a background.
+There is no number column. "All pages" groups the rows by page, newest first. A press on a row of
+another page navigates the tab to the saved address, waits for the load, scrolls to the marker and
+opens the thread; the panel stays open. The main renderer reads the rows with
+`pageComments.listAll({ agentId, includeResolved })`: at most 200 comments, newest first, and
+"Showing the newest 200" when it cuts the list. "Send {n} drafts" stays at the bottom of the panel
+as a quiet full-width row for the drafts that the panel shows.
+
+The composer `+` item and the page menu item turn the mode on too. The page menu item stays only for
+a joined server. A tab with no http(s) page opens the full view with the mode waiting, and the mode
+starts when the tab first shows an http(s) page. There is no bar above a local page and the page
+keeps its full height.
 
 `BrowserHost.startAnnotate` gives the agent's tab to the person. It refuses a secret tab, a private
 tab, a tab without an owner agent, a filled card, a page that is not http(s), and a tab that records
@@ -342,11 +359,20 @@ answer give `pins` as the one unsaved pin, and `comments` as the saved comments 
 now. A hover on a saved marker reports `annotateHover` with its comment id, and a hover off the
 markers reports null. A remote holder has no hover read and no outline. The marker and the
 hover outline are a closed shadow root with `aria-hidden` and no pointer events, drawn in the
-automation world, so the page's own world cannot read them. The saved markers are blue, the same blue
-as the outline, and their number is their place in the unresolved list by created time. The markers
-and the outline show only while the mode is on. The pins end with the control of the tab and with a
+automation world, so the page's own world cannot read them. A marker is a speech pin: a circle with a
+square corner at its bottom left, and that corner is the pressed point. Its number stays inside. The
+marker and the outline use the agent's avatar head colour as the accent; the main process accepts
+only `#rrggbb` and uses blue for an invalid or missing colour. A remote holder keeps the present
+colours. The ink of the number and the rings follow the contrast rules in
+`packages/brand/src/color-contrast.ts`. The number is the place in the unresolved list by created
+time. The markers and the outline show only while the mode is on. The pins end with the control of the tab and with a
 new path or a new document. Only the holder that started the comments can read the pins, remove the
 unsaved pin, scroll to a comment and end the mode.
+
+The press also reads a `context` of at most 80 characters: the `aria-label` or the `aria-labelledby`
+text of the nearest landmark, section, dialog, form or figure, else the nearest heading before the
+element in the same section. It has no field value. The context stays on the live pin only; it is not
+saved and it does not go on the remote wire.
 
 The press also reads a stable anchor in the automation world: `{ selector, fx, fy }`. The selector
 is a path of `tag:nth-of-type` from the nearest ancestor with a unique id. an id counts only when it
@@ -370,12 +396,15 @@ credentials, query and hash. The host keeps no pin after the stop.
 
 A comment becomes a saved row when the person submits the compose card (`PageComment`, tables
 `page_comments` and `page_comment_replies`, `PageCommentStore` in
-`src/backend/page-comments/page-comment-store.ts`). The row keeps the agent, the page (origin and
+`src/backend/page-comments/page-comment-store.ts`). The tables keep `edited_at` for a comment and for
+a reply. Migration 0074 is not released, so it includes the edit time directly. The row keeps the agent, the page (origin and
 path, no credentials, query or hash), the pin point, the role and name of its element, the anchor,
 the note, and its state: `draft` until a chat message sends it, then `sent` with that message, and
 `resolved` when a person marks it. `markSent` changes the drafts of the named agent only. A reply is
 from the agent or from the person. The local IPC group `pageComments` creates a comment from the
-target that `BrowserHost.annotatePin` gives and then removes the unsaved pin. `BrowserHost.annotatePage`
+target that `BrowserHost.annotatePin` gives and then removes the unsaved pin. It also has
+`listAll`, `updateText`, `updateReply` and `removeReply`; the store refuses an edit or a removal of a reply
+of the agent. `BrowserHost.annotatePage`
 gives the agent and the page that the tab shows whether the mode is on or off, so the person sees the
 saved comments and their count then too; it refuses a secret tab, a private tab, a filled card, a
 shown secret, a tab without an owner agent, a page that is not http(s), and a page address longer
@@ -386,28 +415,39 @@ agent and the page of each change. A deleted agent deletes its comments and thei
 stay on this computer; no Team API route reads them.
 
 The comment card over the page is one closed presentation: `compose` with the pin, its label and its
-text; `thread` with the comment, its number, the agent name and its send choice; `list` with the rows;
-and `preview` with the comment and its number. The main process adds the maximum card height: 60 % of the page height in CSS pixels. It
-sends the maximum again when the page changes size. The card measures its natural height inside that
-maximum. The `preview` shows the author, the time, the first 4 lines and the reply count. It takes no
-focus and accepts no action, and it closes 150 ms after the hover ends. It does not close an open
-thread or compose card. A preview does not register a card: the host keeps the hover reads and the
-outline stays off while the pointer is on a marker. A card that opens closes the preview. A card
-follows its marker when the host reads a new scroll point.
-The compose card has the muted element label, a text area, a "Send to {agent}" checkbox, and the
-cancel and submit buttons. The checkbox is on by default and keeps the last choice while the app
-runs. Enter submits and Shift+Enter adds a line. Escape with text closes the card and keeps the
-unsaved pin and its text; a press on that pin opens it again. Escape with no text, or cancel, drops
-the pin. A submit saves the comment as `draft` and closes the card. With the checkbox on, it also
-sends the comment to the agent's main chat at once. A second submit of the same pin does nothing. An
-unsaved text stays while the mode stays on and the same page shows. The thread card shows the text,
-the time and the replies in order, with a reply text area. Its head has Resolve or Reopen, Edit for a
-draft, Remove with an inline confirmation, and Close. A reply from the agent shows the agent name.
-The thread scrolls inside the card. It has a Send button while the comment is a draft, and its
-reply box has the same send choice: with it on, a reply is saved and the comment is sent to the agent.
-Each action goes to the main renderer or to the `pageComments` handlers with the same sender check.
-The draft reply text survives a data refresh of the same comment. A press on a list row for a comment
-that is not on the page opens its thread card at the top right of the page.
+text; `thread` with the comment, its number, the agent name and its send choice; `preview` with the
+comment and its number. The list is a second presentation in the panel view. A presentation carries
+the person's name and avatar and the agent's name and avatar within bounds. The main process adds the
+maximum card height: 60 % of the page height in CSS pixels. It sends the maximum again when the page
+changes size. The card measures its natural height inside that maximum. A menu can grow the view with
+a transparent area and the view shrinks after it. The `preview` shows the author, the time, the first
+4 lines and the reply count. It takes no focus and accepts no action, and it closes 150 ms after the
+hover ends. It does not close an open thread or compose card. A preview does not register a card: the
+host keeps the hover reads and the outline stays off while the pointer is on a marker. A card that
+opens closes the preview. A card follows its marker when the host reads a new scroll point.
+
+The compose card has the muted label with the context, a text area at full width, a "Send to {agent}"
+checkbox, a microphone button and a send arrow. With the checkbox on, a chip `@{agent}` shows before
+the text; Backspace at the start of the text removes the chip and turns the checkbox off. The chip is
+display only. Enter submits and Shift+Enter adds a line. Escape with text closes the card and keeps
+the unsaved pin and its text; a press on that pin opens it again. Escape with no text, or cancel,
+drops the pin. A submit saves the comment as `draft` and closes the card. With the checkbox on, it
+also sends the comment to the agent's main chat at once. A second submit of the same pin does nothing.
+An unsaved text stays while the mode stays on and the same page shows.
+
+The thread card shows each entry with its author, avatar and relative time. The first entry has
+Resolve, a "…" menu and Close. The "…" menu has Edit and Delete thread; a reply of the person has
+Edit and Delete, and a reply of the agent has Delete. Edit changes any comment or reply of the person,
+also after it was sent, in an inline text area with Cancel and Save; Enter saves, Shift+Enter adds a
+line and Escape cancels. An edited comment keeps its state and shows "edited". An edit sends nothing.
+Delete asks in a centered modal over the page. For a thread: "Delete this comment thread?" with "The
+thread and all its replies will be deleted." For a reply: "Delete this reply?". The card view takes
+the whole page bounds with a dim background while the modal is open. Escape and a press on the dim
+part cancel, and the focus starts on Cancel and stays in the modal. The reply box is one quiet field
+with "Add your comment" until it has focus or text; then it grows to a text area with the same row of
+checkbox, microphone and send arrow below it. Each action goes to the main renderer or to the
+`pageComments` handlers with the same sender check. The draft reply text survives a data refresh of
+the same comment.
 
 The compose card and the reply box have a microphone button at the left of the send button. It records
 only after a press. A second press, or Enter, stops the recording and adds the text to the note. Escape
@@ -437,10 +477,9 @@ and in an external chat, as `request_location` is. An unknown or foreign id give
 that item and the other items still work. The agent cannot resolve, edit, remove or create a comment.
 A reply shows at once in the thread card, as a dot on the marker until its thread opens, and in the
 list row. The main process keeps the unread reply set in memory; the renderer clears it for the
-comment that the person opens. A sent comment shows "Sent" until the first agent reply and then
-"Answered". No database column is added for that state. A resolved comment has no number in the list
-or in its thread. The list button opens the list over an open compose or thread card and keeps the
-unsaved compose text; a new card closes the list, and a second press closes it.
+comment that the person opens. A resolved comment has no number in the list or in its thread. The panel and the card are separate
+overlay views, so a thread card does not close the panel. A second press on the chevron button closes
+the panel.
 
 While a local comment session holds the tab, an agent browser call on that tab waits. The host then
 pauses the session when no compose or thread card is open, or as soon as one closes and at most after

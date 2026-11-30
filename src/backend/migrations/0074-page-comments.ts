@@ -14,7 +14,8 @@ export const PAGE_COMMENT_SCHEMA_SQL = `
     state TEXT NOT NULL DEFAULT 'draft' CHECK(state IN ('draft', 'sent', 'resolved')),
     message_id TEXT CHECK(message_id IS NULL OR length(message_id) BETWEEN 1 AND 255),
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    edited_at TEXT
   );
   CREATE INDEX IF NOT EXISTS page_comments_agent_page ON page_comments(agent_id, page);
   CREATE TABLE IF NOT EXISTS page_comment_replies (
@@ -22,7 +23,8 @@ export const PAGE_COMMENT_SCHEMA_SQL = `
     comment_id TEXT NOT NULL REFERENCES page_comments(comment_id) ON DELETE CASCADE,
     author TEXT NOT NULL CHECK(author IN ('agent', 'user')),
     text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 4000),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    edited_at TEXT
   );
   CREATE INDEX IF NOT EXISTS page_comment_replies_comment ON page_comment_replies(comment_id);
 `;

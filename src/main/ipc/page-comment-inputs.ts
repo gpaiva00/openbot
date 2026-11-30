@@ -1,19 +1,25 @@
 import {
   isPageCommentCreateInput,
+  isPageCommentListAllInput,
   isPageCommentListInput,
   isPageCommentListPagesInput,
   isPageCommentMarkSentInput,
   isPageCommentRemoveInput,
+  isPageCommentRemoveReplyInput,
   isPageCommentReplyInput,
   isPageCommentResolveInput,
+  isPageCommentUpdateReplyInput,
   isPageCommentUpdateTextInput,
   type PageCommentCreateInput,
+  type PageCommentListAllInput,
   type PageCommentListInput,
   type PageCommentListPagesInput,
   type PageCommentMarkSentInput,
   type PageCommentRemoveInput,
+  type PageCommentRemoveReplyInput,
   type PageCommentReplyInput,
   type PageCommentResolveInput,
+  type PageCommentUpdateReplyInput,
   type PageCommentUpdateTextInput,
 } from "@openbot/contracts/ipc";
 
@@ -37,6 +43,11 @@ export function parsePageCommentListPages(value: unknown): PageCommentListPagesI
   return value;
 }
 
+export function parsePageCommentListAll(value: unknown): PageCommentListAllInput {
+  if (!isPageCommentListAllInput(value)) throw new Error("Invalid page comment list all request.");
+  return value;
+}
+
 export function parsePageCommentUpdateText(value: unknown): PageCommentUpdateTextInput {
   if (!isPageCommentUpdateTextInput(value)) throw new Error("Invalid page comment text request.");
   return value;
@@ -54,5 +65,15 @@ export function parsePageCommentResolve(value: unknown): PageCommentResolveInput
 
 export function parsePageCommentReply(value: unknown): PageCommentReplyInput {
   if (!isPageCommentReplyInput(value)) throw new Error("Invalid page comment reply request.");
+  return value;
+}
+
+export function parsePageCommentUpdateReply(value: unknown): PageCommentUpdateReplyInput {
+  if (!isPageCommentUpdateReplyInput(value)) throw new Error("Invalid page comment update reply request.");
+  return value;
+}
+
+export function parsePageCommentRemoveReply(value: unknown): PageCommentRemoveReplyInput {
+  if (!isPageCommentRemoveReplyInput(value)) throw new Error("Invalid page comment remove reply request.");
   return value;
 }

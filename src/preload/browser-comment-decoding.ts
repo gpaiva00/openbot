@@ -1,5 +1,6 @@
 import {
   type BrowserCommentAction,
+  type BrowserCommentListPresentation,
   type BrowserCommentPresentation,
   isBrowserCommentAction,
   isBrowserCommentPresentation,
@@ -8,6 +9,12 @@ import {
 export function decodeBrowserCommentPresentation(value: unknown): BrowserCommentPresentation | null {
   if (value === null) return null;
   if (!isBrowserCommentPresentation(value)) throw new Error("Invalid browser comment presentation.");
+  return value;
+}
+
+export function decodeBrowserCommentPanel(value: unknown): BrowserCommentListPresentation | null {
+  if (value === null) return null;
+  if (!isBrowserCommentPresentation(value) || value.kind !== "list") throw new Error("Invalid browser comment panel.");
   return value;
 }
 

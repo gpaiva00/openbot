@@ -259,7 +259,11 @@ import {
   decodeWorkflowNotificationOpenedEvent,
 } from "./app-decoding";
 import { decodeBackgroundProcesses } from "./background-process-decoding";
-import { decodeBrowserCommentAction, decodeBrowserCommentPresentation } from "./browser-comment-decoding";
+import {
+  decodeBrowserCommentAction,
+  decodeBrowserCommentPanel,
+  decodeBrowserCommentPresentation,
+} from "./browser-comment-decoding";
 import {
   decodeBrowserAnnotateChange,
   decodeBrowserAnnotateEnded,
@@ -355,6 +359,7 @@ import {
   decodePageComment,
   decodePageCommentChange,
   decodePageCommentList,
+  decodePageCommentListAll,
   decodePageCommentPages,
 } from "./page-comment-decoding";
 import {
@@ -883,7 +888,11 @@ const openbotApi: OpenBotDesktopApi = {
     publishPresentation: decodeVoid,
     getPresentation: decodeBrowserCommentPresentation,
     presentation: decodeBrowserCommentPresentation,
+    publishPanel: decodeVoid,
+    getPanel: decodeBrowserCommentPanel,
+    panel: decodeBrowserCommentPanel,
     performAction: decodeVoid,
+    setModal: decodeVoid,
     action: decodeBrowserCommentAction,
     setHeight: decodeVoid,
   }),
@@ -891,7 +900,10 @@ const openbotApi: OpenBotDesktopApi = {
     create: decodePageComment,
     list: decodePageCommentList,
     listPages: decodePageCommentPages,
+    listAll: decodePageCommentListAll,
     updateText: decodePageComment,
+    updateReply: decodePageComment,
+    removeReply: decodePageComment,
     remove: decodeVoid,
     resolve: decodePageComment,
     reply: decodePageComment,

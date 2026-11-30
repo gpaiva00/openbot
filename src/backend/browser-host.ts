@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isIP } from "node:net";
 import { basename, extname, join } from "node:path";
+import { isHexColor } from "@openbot/brand/color-contrast";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentBrowserProfile,
@@ -78,9 +79,9 @@ import {
 import { writeJsonFileAtomically } from "./atomic-json-file";
 import {
   ANNOTATE_TEXT_CHARACTERS,
+  annotateMarkerContains,
   annotatePagePathChanged,
   annotatePageUrl,
-  BROWSER_ANNOTATE_MARKER_SIZE,
   type BrowserAnnotateRect,
 } from "./browser-annotate";
 import {
@@ -571,6 +572,7 @@ interface BrowserAnnotateSavedMarker {
 interface BrowserAnnotateSession {
   holder: BrowserUserControlHolder;
   page: { url: string };
+  accent: string | null;
   pins: BrowserAnnotateSessionPin[];
   saved: BrowserAnnotateSavedMarker[];
   generation: number;
@@ -1782,6 +1784,7 @@ export class BrowserHost {
     const session: BrowserAnnotateSession = {
       holder: current,
       page: { url: currentTabUrl(tab) },
+      accent: null,
       pins: [],
       saved: [],
       generation: 0,
@@ -1795,6 +1798,15 @@ export class BrowserHost {
       this.#emitAnnotateChanged(tabId, null);
     }
   }).bind(this);
+
+  setAnnotateAccent(tabId: string, accent: string | null): void {
+    const session = this.#annotations.get(tabId);
+    if (session?.holder.kind !== "local") return;
+    const next = accent !== null && isHexColor(accent) ? accent.toLowerCase() : null;
+    if (session.accent === next) return;
+    session.accent = next;
+    this.#drawAnnotatePins(tabId);
+  }
 
   annotatePins(tabId: string, holder: BrowserUserControlHolder): BrowserAnnotatePin[] {
     const session = this.#annotations.get(tabId);
@@ -2043,7 +2055,10 @@ export class BrowserHost {
         if (tab.contents.isDestroyed()) return Effect.void;
         const session = this.#annotations.get(tabId);
         const markers = session ? this.#annotateDrawMarkers(tabId, session) : [];
-        const color = session?.holder.kind === "local" ? ANNOTATE_LOCAL_MARKER_COLOR : ANNOTATE_REMOTE_MARKER_COLOR;
+        const color =
+          session?.holder.kind === "local"
+            ? (session.accent ?? ANNOTATE_LOCAL_MARKER_COLOR)
+            : ANNOTATE_REMOTE_MARKER_COLOR;
         const outline = session ? (this.#annotateOutlines.get(tabId) ?? null) : null;
         return tab.engine.showAnnotatePins(markers, outline, color).pipe(Effect.ignore);
       }),
@@ -2176,6 +2191,7 @@ export class BrowserHost {
           y: Math.max(0, Math.round(read.point.y)),
           ...(read.target ? { role: read.target.role } : {}),
           ...(name ? { name } : {}),
+          ...(read.context ? { context: read.context } : {}),
           anchor: serializeBrowserAnnotateAnchor(read.anchor),
         };
         session.pins = [pin];
@@ -2184,11 +2200,7 @@ export class BrowserHost {
         this.#emitAnnotateChanged(tab.id, pin.id);
         return;
       }
-      const marked = session.pins.findLast(
-        (pin) =>
-          Math.abs(pin.x - read.point.x) <= BROWSER_ANNOTATE_MARKER_SIZE / 2 &&
-          Math.abs(pin.y - read.point.y) <= BROWSER_ANNOTATE_MARKER_SIZE / 2,
-      );
+      const marked = session.pins.findLast((pin) => annotateMarkerContains(pin, read.point));
       if (marked) {
         this.#clearAnnotateHover(tab.id);
         this.#drawAnnotatePins(tab.id);
@@ -2219,6 +2231,7 @@ export class BrowserHost {
       y: pin.y,
       ...(pin.role === undefined ? {} : { role: pin.role }),
       ...(pin.name === undefined ? {} : { name: pin.name }),
+      ...(pin.context === undefined ? {} : { context: pin.context }),
     }));
   }
 
@@ -2285,11 +2298,7 @@ export class BrowserHost {
       if (!marker) continue;
       const position = this.#annotateMarkerPoint(marker);
       if (!position) continue;
-      if (
-        Math.abs(position.x - point.x) <= BROWSER_ANNOTATE_MARKER_SIZE / 2 &&
-        Math.abs(position.y - point.y) <= BROWSER_ANNOTATE_MARKER_SIZE / 2
-      )
-        return marker;
+      if (annotateMarkerContains(position, point)) return marker;
     }
     return null;
   }

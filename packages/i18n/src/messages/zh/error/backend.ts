@@ -52,7 +52,6 @@ export const messages = {
   "error.backend.browserAnnotateUnavailable": "你无法在此浏览器标签页中评论页面。",
   "error.backend.browserAnnotateUnsupported": "此远程主机不支持在页面上评论。",
   "error.backend.pageCommentMissing": "此评论已不存在。",
-  "error.backend.pageCommentNotDraft": "只有草稿评论可以更改其文本。",
   "error.backend.pageCommentLimit": "此页面的评论数量已达上限。移除一条评论即可再添加一条。",
   "error.backend.pageCommentReplyLimit": "此评论的回复数量已达上限。",
   "error.backend.browserUserControlUnsupported": "该远程主机不支持接管浏览器标签页。",

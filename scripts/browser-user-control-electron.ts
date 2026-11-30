@@ -39,7 +39,7 @@ const capturePage = `<!doctype html><meta charset="utf-8"><title>Capture</title>
 <input style="top:60px" type="password" aria-label="Password" value="hunter2-fixture">
 <label style="position:absolute;top:110px;left:10px">Email <input style="position:static" value="typed-fixture@example.com"></label>
 <p style="top:160px">Plain page text</p>
-<button style="top:210px">Marker</button>
+<section aria-label="Summary" style="position:absolute;top:190px;left:0;width:300px;height:80px"><button style="top:20px">Marker</button></section>
 <label style="position:absolute;top:260px;left:10px">Remember me <input style="position:static" type="checkbox" value="checkbox-value-fixture"></label>
 <script>window.presses = 0; addEventListener("mousedown", () => { window.presses += 1; }, true);</script>`;
 
@@ -49,11 +49,15 @@ const annotatePage = `<!doctype html><meta charset="utf-8"><title>Capture</title
 <input style="top:60px" type="password" aria-label="Password" value="hunter2-fixture">
 <label style="position:absolute;top:110px;left:10px">Email <input style="position:static" value="typed-fixture@example.com"></label>
 <p style="top:160px">Plain page text</p>
-<button style="top:210px">Marker</button>
+<section aria-label="Summary" style="position:absolute;top:190px;left:0;width:300px;height:80px"><button style="top:20px">Marker</button></section>
 <label style="position:absolute;top:260px;left:10px">Remember me <input style="position:static" type="checkbox" value="checkbox-value-fixture"></label>
 <input style="top:310px" autocomplete="one-time-code" aria-label="Code" value="code-value-fixture">
 <input style="top:360px" autocomplete="cc-number" aria-label="Card number" value="card-value-fixture">
 <button id="long" style="top:410px">Long label</button>
+<section style="position:absolute;top:10px;left:250px;width:300px;height:100px">
+<h2 style="position:absolute;top:0;left:10px;margin:0;font-size:16px">Contents</h2>
+<button style="top:30px">Heading target</button>
+</section>
 <div style="position:absolute;top:1200px;left:10px">Bottom text</div>
 <script>document.getElementById("long").setAttribute("aria-label", "Long label ".repeat(20));</script>
 <script>window.presses = 0; window.contextMenus = 0; addEventListener("mousedown", () => { window.presses += 1; }, true); addEventListener("contextmenu", () => { window.contextMenus += 1; }, true);</script>`;
@@ -84,6 +88,7 @@ const server = createServer((request, response) => {
   if (request.url === "/slow") return;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   if (request.url?.startsWith("/capture")) return response.end(capturePage);
+  if (request.url?.startsWith("/annotate-other")) return response.end(annotatePage);
   if (request.url?.startsWith("/annotate")) return response.end(annotatePage);
   if (request.url?.startsWith("/elements")) return response.end(elementsPage);
   const address = server.address();
@@ -781,8 +786,11 @@ async function main(): Promise<void> {
         z.null(),
         z.object({
           labels: z.string(),
-          centers: z.array(z.object({ x: z.number(), y: z.number() })),
+          tips: z.array(z.object({ x: z.number(), y: z.number() })),
           dots: z.array(z.number()),
+          styles: z.array(
+            z.object({ background: z.string(), color: z.string(), radius: z.string(), shadow: z.string() }),
+          ),
         }),
       ]);
       const waitMarkers = async (count: number) => {
@@ -808,11 +816,20 @@ async function main(): Promise<void> {
                   const items = Array.from(marker.root.children);
                   return {
                     labels: items.map((item) => item.textContent).join(","),
-                    centers: items.map((item) => {
+                    tips: items.map((item) => {
                       const box = item.getBoundingClientRect();
-                      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+                      return { x: box.left, y: box.bottom };
                     }),
                     dots: items.map((item) => item.querySelectorAll("span").length),
+                    styles: items.map((item) => {
+                      const style = getComputedStyle(item);
+                      return {
+                        background: style.backgroundColor,
+                        color: style.color,
+                        radius: style.borderRadius,
+                        shadow: style.boxShadow,
+                      };
+                    }),
                   };
                 })()`,
                 contextId: world.executionContextId,
@@ -820,7 +837,7 @@ async function main(): Promise<void> {
               }),
             );
             const markers = markersSchema.parse(read.result.value);
-            if (markers === null ? count === 0 : markers.centers.length === count) return markers;
+            if (markers === null ? count === 0 : markers.tips.length === count) return markers;
           } catch {
           } finally {
             if (owned && contents.debugger.isAttached()) contents.debugger.detach();
@@ -894,15 +911,21 @@ async function main(): Promise<void> {
       await page("window.scrollTo(0, 200)");
       const scrolled = (await press(50, 25, 7))[6];
       assert.deepEqual(
-        scrolled && { x: scrolled.x, y: scrolled.y, role: scrolled.role, name: scrolled.name },
-        { x: 50, y: 225, role: "button", name: "Marker" },
+        scrolled && {
+          x: scrolled.x,
+          y: scrolled.y,
+          role: scrolled.role,
+          name: scrolled.name,
+          context: scrolled.context,
+        },
+        { x: 50, y: 225, role: "button", name: "Marker", context: "Summary" },
         "A scrolled press did not give document points.",
       );
       const scrolledMarkers = await waitMarkers(7);
-      const lastCenter = scrolledMarkers?.centers.at(-1);
+      const lastTip = scrolledMarkers?.tips.at(-1);
       assert(
-        lastCenter && Math.abs(lastCenter.x - 50) <= 1 && Math.abs(lastCenter.y - 25) <= 1,
-        "The comment marker is not at the pressed place after a scroll.",
+        lastTip && Math.abs(lastTip.x - 50) <= 1 && Math.abs(lastTip.y - 25) <= 1,
+        "The comment marker tip is not at the pressed place after a scroll.",
       );
       recordCases("annotate-scroll-gives-document-points", "annotate-marker-follows-scroll");
 
@@ -971,7 +994,6 @@ async function main(): Promise<void> {
       assert.equal(marker.global, "undefined", "The page world has the comment global.");
       assert(marker.shadow && marker.text.length === 0, "The page world can read the comment markers.");
       recordCases("annotate-markers-hidden-from-page-world");
-
       const beforeHover = pinsNow().length;
       await press(120, 25, beforeHover + 1);
       const [firstComment, middleComment, lastComment] = await press(50, 75, beforeHover + 2);
@@ -1478,8 +1500,11 @@ async function main(): Promise<void> {
         z.null(),
         z.object({
           labels: z.string(),
-          centers: z.array(z.object({ x: z.number(), y: z.number() })),
+          tips: z.array(z.object({ x: z.number(), y: z.number() })),
           dots: z.array(z.number()),
+          styles: z.array(
+            z.object({ background: z.string(), color: z.string(), radius: z.string(), shadow: z.string() }),
+          ),
         }),
       ]);
       const markers = async () => {
@@ -1504,11 +1529,20 @@ async function main(): Promise<void> {
                 const items = Array.from(marker.root.children);
                 return {
                   labels: items.map((item) => item.textContent).join(","),
-                  centers: items.map((item) => {
+                  tips: items.map((item) => {
                     const box = item.getBoundingClientRect();
-                    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+                    return { x: box.left, y: box.bottom };
                   }),
                   dots: items.map((item) => item.querySelectorAll("span").length),
+                  styles: items.map((item) => {
+                    const style = getComputedStyle(item);
+                    return {
+                      background: style.backgroundColor,
+                      color: style.color,
+                      radius: style.borderRadius,
+                      shadow: style.boxShadow,
+                    };
+                  }),
                 };
               })()`,
               contextId: world.executionContextId,
@@ -1525,8 +1559,8 @@ async function main(): Promise<void> {
       const waitMarkers = async (count: number) => {
         for (let attempt = 0; attempt < 400; attempt += 1) {
           const read = await markers();
-          if (read === null ? count === 0 : read.centers.length === count)
-            return read ?? { labels: "", centers: [], dots: [] };
+          if (read === null ? count === 0 : read.tips.length === count)
+            return read ?? { labels: "", tips: [], dots: [], styles: [] };
           if (attempt % 10 === 9) await new Promise((resolve) => setTimeout(resolve, 20));
           else await turn();
         }
@@ -1538,6 +1572,17 @@ async function main(): Promise<void> {
       await runCauseEffect(host.loadUrl(tab.id, pagePath));
       savedMarkers.delete(pagePath);
       await runCauseEffect(host.startAnnotate(tab.id, local));
+
+      await press(300, 55);
+      assert.equal((await waitPins(1))[0]?.context, "Contents", "The live pin did not take the heading before it.");
+      await press(50, 225);
+      let contextPin = pinsNow()[0];
+      for (let attempt = 0; attempt < 400 && contextPin?.context !== "Summary"; attempt += 1) {
+        await turn();
+        contextPin = pinsNow()[0];
+      }
+      assert.equal(contextPin?.context, "Summary", "The live pin did not take the landmark label.");
+      recordCases("annotate-context-heading", "annotate-context-landmark");
 
       await press(50, 25);
       const [firstPin] = await waitPins(1);
@@ -1582,6 +1627,30 @@ async function main(): Promise<void> {
         "The local state did not report the comments on the page.",
       );
       recordCases("annotate-local-saved-markers-drawn");
+
+      const otherPagePath = `${origin}/annotate-other`;
+      await runCauseEffect(host.loadUrl(tab.id, otherPagePath));
+      savedMarkers.set(otherPagePath, [{ id: "comment-other", x: 60, y: 25, label: "1" }]);
+      host.refreshAnnotateMarkers("fixture-agent", otherPagePath, savedMarkers.get(otherPagePath) ?? []);
+      assert.equal((await waitMarkers(1))?.labels, "1", "Another page did not draw its own comment.");
+      recordCases("annotate-local-other-page-navigation");
+      await runCauseEffect(host.loadUrl(tab.id, pagePath));
+      assert.equal((await waitMarkers(2))?.labels, "1,2", "The first page did not draw its comments again.");
+      host.setAnnotateAccent(tab.id, "#112233");
+      let accented = await waitMarkers(2);
+      for (let attempt = 0; attempt < 100 && accented?.styles[0]?.background !== "rgb(17, 34, 51)"; attempt += 1) {
+        await turn();
+        accented = await waitMarkers(2);
+      }
+      assert.equal(accented?.styles[0]?.background, "rgb(17, 34, 51)", "The agent colour did not reach the marker.");
+      assert.equal(accented?.styles[0]?.radius, "50% 50% 50% 0px", "The marker is not a speech pin.");
+      host.setAnnotateAccent(tab.id, "not-a-colour");
+      for (let attempt = 0; attempt < 100 && accented?.styles[0]?.background !== "rgb(37, 99, 235)"; attempt += 1) {
+        await turn();
+        accented = await waitMarkers(2);
+      }
+      assert.equal(accented?.styles[0]?.background, "rgb(37, 99, 235)", "An invalid colour did not give the blue.");
+      recordCases("annotate-accent-colour", "annotate-accent-invalid-refused");
 
       host.markAnnotateReply("fixture-agent", pagePath, "comment-1");
       let dotted = await waitMarkers(2);
@@ -1649,13 +1718,13 @@ async function main(): Promise<void> {
           x: 110,
           y: 425,
           label: "1",
-          anchor: JSON.stringify({ selector: "body > button:nth-of-type(3)", fx: 0.5, fy: 0.5 }),
+          anchor: JSON.stringify({ selector: "body > button:nth-of-type(2)", fx: 0.5, fy: 0.5 }),
         },
       ]);
       host.refreshAnnotateMarkers("fixture-agent", anchorPage, savedMarkers.get(anchorPage) ?? []);
       let anchoredCenter: { x: number; y: number } | undefined;
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        anchoredCenter = (await markers())?.centers[0];
+        anchoredCenter = (await markers())?.tips[0];
         if (anchoredCenter && Math.abs(anchoredCenter.x - 110) <= 2 && Math.abs(anchoredCenter.y - 425) <= 2) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
@@ -1667,7 +1736,7 @@ async function main(): Promise<void> {
       for (let attempt = 0; attempt < 8; attempt += 1) {
         host.refreshAnnotateMarkers("fixture-agent", anchorPage, savedMarkers.get(anchorPage) ?? []);
         const read = await markers();
-        if (read?.centers.length !== 1) flickered = true;
+        if (read?.tips.length !== 1) flickered = true;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       assert(!flickered, "A marker refresh made the marker flicker.");
@@ -1676,7 +1745,7 @@ async function main(): Promise<void> {
       let movedCenter = anchoredCenter;
       for (let attempt = 0; attempt < 200; attempt += 1) {
         const read = await waitMarkers(1);
-        movedCenter = read?.centers[0] ?? movedCenter;
+        movedCenter = read?.tips[0] ?? movedCenter;
         if (movedCenter && Math.abs(movedCenter.y - 515) <= 3) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }

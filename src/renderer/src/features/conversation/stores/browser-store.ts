@@ -1,8 +1,12 @@
+import { avatarHeadColor } from "@openbot/brand/bloub-avatar";
 import type {
   BrowserAnnotateHover,
   BrowserAnnotatePin,
   BrowserAnnotateResult,
   BrowserCommentAction,
+  BrowserCommentAuthor,
+  BrowserCommentAvatar,
+  BrowserCommentListPresentation,
   BrowserCommentPresentation,
   BrowserPreview,
   BrowserTab,
@@ -36,6 +40,7 @@ import {
 import { answerLocationRequest } from "../../browser/device-location";
 import { serverSupportsCapability } from "../../servers/server-capabilities";
 import { browserCommentFiles, pageCommentNumber } from "../browser-annotate-message";
+import { commentNeedsNavigation, commentSelectionState } from "../browser-comment-state";
 import { conversationPort } from "../conversation-port";
 import { conversationRuntime } from "../conversation-runtime";
 import type { ConversationProps, ConversationTarget, RightPanelMode } from "../conversation-types";
@@ -96,6 +101,8 @@ function isLoopbackOAuthPage(url: string): boolean {
 
 const BROWSER_ANNOTATE_POLL_INTERVAL_MS = 500;
 let lastCommentSendChoice = true;
+let lastCommentPanelScope: "page" | "all" = "page";
+let lastCommentPanelIncludeResolved = false;
 
 function annotatePageShown(url: string | undefined): boolean {
   if (!url || !URL.canParse(url)) return false;
@@ -138,15 +145,19 @@ function sameAnnotateNotes(previous: Record<string, string>, next: Record<string
   return keys.length === Object.keys(next).length && keys.every((key) => previous[key] === next[key]);
 }
 
+function annotateTargetLabel(t: AppTranslate, pin: BrowserAnnotatePin): string {
+  return pin.role !== undefined && pin.name !== undefined
+    ? t("browser.annotate.pin.target", { role: pin.role, name: pin.name })
+    : pin.role !== undefined
+      ? t("browser.annotate.pin.role", { role: pin.role })
+      : pin.name !== undefined
+        ? t("browser.annotate.pin.name", { name: pin.name })
+        : t("browser.annotate.pin.spot");
+}
+
 function annotatePinLabel(t: AppTranslate, pin: BrowserAnnotatePin): string {
-  const label =
-    pin.role !== undefined && pin.name !== undefined
-      ? t("browser.annotate.pin.target", { role: pin.role, name: pin.name })
-      : pin.role !== undefined
-        ? t("browser.annotate.pin.role", { role: pin.role })
-        : pin.name !== undefined
-          ? t("browser.annotate.pin.name", { name: pin.name })
-          : t("browser.annotate.pin.spot");
+  const target = annotateTargetLabel(t, pin);
+  const label = pin.context ? t("browser.comment.context", { context: pin.context, target }) : target;
   return label.slice(0, BROWSER_COMMENT_LIMITS.label);
 }
 
@@ -1121,6 +1132,10 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
     sending: boolean;
     listOpen: boolean;
     newAgentReplies: ReadonlySet<string>;
+    panelScope: "page" | "all";
+    panelIncludeResolved: boolean;
+    allComments: readonly PageComment[];
+    allTruncated: boolean;
   }
 
   const [localComments, setLocalComments] = createSignal<BrowserLocalCommentState | null>(null);
@@ -1150,16 +1165,81 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
   }
 
   function localCommentRows(state: BrowserLocalCommentState): BrowserCommentRow[] {
-    return state.comments.map((comment) => ({
+    return state.comments.map((comment) => commentRow(state, comment, state.comments));
+  }
+
+  function commentRow(
+    state: BrowserLocalCommentState,
+    comment: PageComment,
+    comments: readonly PageComment[],
+  ): BrowserCommentRow {
+    return {
       id: comment.id,
-      number: localCommentNumber(state.comments, comment.id),
+      number: localCommentNumber(comments, comment.id),
+      page: comment.page,
       text: comment.text,
       state: comment.state,
       replies: comment.replies.length,
+      createdAt: comment.createdAt,
       onPage: state.onPageCommentIds.includes(comment.id),
       answered: commentAnswered(comment),
       hasNewReply: state.newAgentReplies.has(comment.id),
-    }));
+    };
+  }
+
+  function personAuthor(): BrowserCommentAuthor | null {
+    if (deps.props.server?.kind === "remote") return null;
+    const email = deps.props.currentUserEmail;
+    const member = email ? deps.props.presence.members.find((entry) => entry.email === email) : undefined;
+    const displayName = member?.name?.trim() ?? "";
+    const name = displayName.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(displayName) ? displayName : "You";
+    const avatarUrl = member?.avatarUrl;
+    const safeUrl = avatarUrl && /^(data:|app:)/u.test(avatarUrl) ? avatarUrl : null;
+    return { name, avatar: safeUrl ? { url: safeUrl } : null };
+  }
+
+  function agentAvatar(): BrowserCommentAvatar | null {
+    const agent = deps.props.agent;
+    if (!agent) return null;
+    const safeUrl = agent.avatarUrl && /^(data:|app:)/u.test(agent.avatarUrl) ? agent.avatarUrl : null;
+    return safeUrl
+      ? { url: safeUrl }
+      : { seed: agent.avatarSeed, hue: agent.avatarHue, color: agent.avatarColor ?? null };
+  }
+
+  function agentAccent(): string | null {
+    const agent = deps.props.agent;
+    if (!agent || deps.props.server?.kind === "remote") return null;
+    return avatarHeadColor(agent.avatarSeed, agent.avatarHue, agent.avatarColor ?? null).toLowerCase();
+  }
+
+  function panelRows(state: BrowserLocalCommentState): BrowserCommentRow[] {
+    const source = state.panelScope === "page" ? state.comments : state.allComments;
+    const comments = source
+      .filter((comment) => state.panelIncludeResolved || comment.state !== "resolved")
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+    return comments.map((comment) =>
+      commentRow(
+        state,
+        comment,
+        comments.filter((entry) => entry.page === comment.page),
+      ),
+    );
+  }
+
+  async function loadAllComments() {
+    const calls = pageCommentCalls();
+    const agentId = deps.props.agent?.id;
+    const current = untrack(localComments);
+    if (!calls || !agentId || current?.phase !== "on") return;
+    const includeResolved = current.panelIncludeResolved;
+    const result = await calls.listAll({ agentId, includeResolved }).catch(() => null);
+    if (!result) return;
+    setLocalComments((state) =>
+      state?.phase === "on" && state.panelIncludeResolved === includeResolved
+        ? { ...state, allComments: result.comments, allTruncated: result.truncated }
+        : state,
+    );
   }
 
   function updateLocalComment(comment: PageComment) {
@@ -1241,6 +1321,10 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       sending: false,
       listOpen: false,
       newAgentReplies: new Set(),
+      panelScope: lastCommentPanelScope,
+      panelIncludeResolved: lastCommentPanelIncludeResolved,
+      allComments: [],
+      allTruncated: false,
     });
   }
 
@@ -1274,6 +1358,10 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
         sending: false,
         listOpen: false,
         newAgentReplies: new Set(),
+        panelScope: lastCommentPanelScope,
+        panelIncludeResolved: lastCommentPanelIncludeResolved,
+        allComments: [],
+        allTruncated: false,
       });
       await loadLocalComments(tabId);
     } catch (error) {
@@ -1338,26 +1426,32 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       current = untrack(localComments);
     }
     if (current?.phase !== "on" || current.tabId === null) return;
-    const comment = current.comments.find((item) => item.id === commentId);
+    let comment = current.comments.find((item) => item.id === commentId);
+    if (!comment) comment = current.allComments.find((item) => item.id === commentId);
     if (!comment) return;
-    if (current.onPageCommentIds.includes(commentId))
+    const tabId = current.tabId;
+    const tab = allBrowserTabs().find((entry) => entry.id === tabId);
+    const currentPage = commentPageAddress(tab?.url);
+    if (commentNeedsNavigation(currentPage, comment.page)) {
+      try {
+        await conversationRuntime(deps.props).browser.navigate({ tabId, url: comment.page });
+        await loadLocalComments(tabId);
+        comment = untrack(localComments)?.comments.find((item) => item.id === commentId) ?? comment;
+      } catch {
+        return;
+      }
+    }
+    if (untrack(localComments)?.onPageCommentIds.includes(commentId))
       void conversationRuntime(deps.props)
-        .browser.scrollToAnnotateComment({ tabId: current.tabId, commentId })
+        .browser.scrollToAnnotateComment({ tabId, commentId })
         .catch(() => undefined);
     setLocalComments((state) => {
       if (state?.phase !== "on") return state;
       const newAgentReplies = new Set(state.newAgentReplies);
       newAgentReplies.delete(commentId);
-      return {
-        ...state,
-        threadCommentId: commentId,
-        previewCommentId: null,
-        composeOpen: false,
-        listOpen: false,
-        newAgentReplies,
-      };
+      return { ...commentSelectionState(state, commentId), newAgentReplies };
     });
-    if (current.tabId !== null) clearReplyDot(current.tabId, commentId);
+    clearReplyDot(tabId, commentId);
   }
 
   function handleLocalHover(tabId: string, hover: BrowserAnnotateHover) {
@@ -1573,6 +1667,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
             state?.phase === "on" ? { ...state, replyDrafts: { ...state.replyDrafts, [action.commentId]: "" } } : state,
           );
           if (send) await sendLocalComments([comment.id], [comment]);
+          void loadAllComments();
         }, "browser.error.commentReply");
         return;
       case "sendToAgent":
@@ -1587,12 +1682,47 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
         return;
       case "sendDrafts": {
         const drafts = untrack(localComments);
-        if (drafts?.phase === "on")
+        if (drafts?.phase === "on") {
+          const shown = drafts.panelScope === "all" ? drafts.allComments : drafts.comments;
           void sendLocalComments(
-            drafts.comments.filter((comment) => comment.state === "draft").map((comment) => comment.id),
+            shown.filter((comment) => comment.state === "draft").map((comment) => comment.id),
+            shown.filter((comment) => comment.state === "draft"),
           );
+        }
         return;
       }
+      case "panelFilter":
+        lastCommentPanelScope = action.scope;
+        lastCommentPanelIncludeResolved = action.includeResolved;
+        setLocalComments((state) =>
+          state?.phase === "on"
+            ? {
+                ...state,
+                panelScope: action.scope,
+                panelIncludeResolved: action.includeResolved,
+                allComments: action.scope === "all" ? state.allComments : [],
+                allTruncated: action.scope === "all" ? state.allTruncated : false,
+              }
+            : state,
+        );
+        if (action.scope === "all") void loadAllComments();
+        return;
+      case "editReply":
+        void runLocalComment(async (calls) => {
+          const comment = await calls.updateReply({
+            commentId: action.commentId,
+            replyId: action.replyId,
+            text: action.text,
+          });
+          updateLocalComment(comment);
+        }, "browser.error.commentEdit");
+        return;
+      case "removeReply":
+        void runLocalComment(async (calls) => {
+          const comment = await calls.removeReply({ commentId: action.commentId, replyId: action.replyId });
+          updateLocalComment(comment);
+        }, "browser.error.commentRemove");
+        return;
       case "resolve":
         void runLocalComment(
           async (calls) =>
@@ -1717,7 +1847,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
           composeText,
           threadCommentId,
           previewCommentId,
-          listOpen: composeOpen || threadCommentId !== null ? false : current.listOpen,
+          listOpen: current.listOpen,
         };
       });
       if (change.pinId !== null) clearLocalPreview();
@@ -1759,6 +1889,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
     const stopCommentChanged = calls?.onChanged((change) => {
       if (stopped || change.agentId !== deps.props.agent?.id) return;
       void loadLocalComments(tabId);
+      void loadAllComments();
     });
     const stopAction = runtime.browserComment.onAction((action) => {
       if (!stopped) handleLocalCommentAction(tabId, action);
@@ -1804,6 +1935,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       const state = localComments();
       let presentation: BrowserCommentPresentation | null = null;
       if (state?.phase === "on" && !state.paused && deps.props.server?.kind !== "remote") {
+        const agentName = deps.props.agent?.name ?? null;
         if (state.threadCommentId !== null) {
           const comment = state.comments.find((item) => item.id === state.threadCommentId);
           if (comment)
@@ -1812,7 +1944,10 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
               tabId: state.tabId ?? "",
               comment,
               number: localCommentNumber(state.comments, comment.id),
-              agentName: deps.props.agent?.name ?? null,
+              agentName,
+              agentAvatar: agentAvatar(),
+              author: personAuthor(),
+              accent: agentAccent(),
               floating: !state.onPageCommentIds.includes(comment.id),
               sendToAgent: state.sendToAgent,
             };
@@ -1825,16 +1960,12 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
               pinId: pin.id,
               label: annotatePinLabel(currentText().t, pin),
               text: untrack(() => state.composeText),
-              agentName: deps.props.agent?.name ?? null,
+              agentName,
+              agentAvatar: agentAvatar(),
+              author: personAuthor(),
+              accent: agentAccent(),
               sendToAgent: state.sendToAgent,
             };
-        } else if (state.listOpen) {
-          presentation = {
-            kind: "list",
-            tabId: state.tabId ?? "",
-            rows: localCommentRows(state),
-            agentName: deps.props.agent?.name ?? null,
-          };
         } else if (state.previewCommentId !== null) {
           const comment = state.comments.find((item) => item.id === state.previewCommentId);
           if (comment)
@@ -1843,7 +1974,10 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
               tabId: state.tabId ?? "",
               comment,
               number: localCommentNumber(state.comments, comment.id),
-              agentName: deps.props.agent?.name ?? null,
+              agentName,
+              agentAvatar: agentAvatar(),
+              author: personAuthor(),
+              accent: agentAccent(),
             };
         }
       }
@@ -1851,10 +1985,8 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
         presentation === null
           ? null
           : presentation.kind === "compose"
-            ? `compose:${presentation.pinId}:${presentation.label ?? ""}:${presentation.sendToAgent}`
-            : presentation.kind === "list"
-              ? `list:${state?.sendToAgent}:${presentation.rows.map((row) => `${row.id}:${row.text}:${row.state}:${row.replies}:${row.answered}:${row.hasNewReply}`).join(",")}`
-              : `${presentation.kind}:${presentation.comment.id}:${presentation.comment.updatedAt}:${presentation.comment.replies.length}:${presentation.kind === "thread" ? presentation.sendToAgent : ""}`;
+            ? `compose:${presentation.pinId}:${presentation.label ?? ""}:${presentation.sendToAgent}:${presentation.accent ?? ""}`
+            : `${presentation.kind}:${presentation.comment.id}:${presentation.comment.updatedAt}:${presentation.comment.replies.length}:${presentation.kind === "thread" ? presentation.sendToAgent : ""}:${presentation.accent ?? ""}`;
       return { key, presentation };
     },
     ({ key, presentation }) => {
@@ -1862,6 +1994,41 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       lastLocalPresentation = key;
       void conversationRuntime(deps.props)
         .browserComment.publishPresentation(presentation)
+        .catch(() => undefined);
+    },
+  );
+
+  let lastLocalPanel: string | null = null;
+  createEffect(
+    () => {
+      const state = localComments();
+      let panel: BrowserCommentListPresentation | null = null;
+      if (state?.phase === "on" && !state.paused && state.listOpen && deps.props.server?.kind !== "remote") {
+        panel = {
+          kind: "list",
+          tabId: state.tabId ?? "",
+          rows: panelRows(state),
+          agentName: deps.props.agent?.name ?? null,
+          agentAvatar: agentAvatar(),
+          author: personAuthor(),
+          accent: agentAccent(),
+          truncated: state.panelScope === "all" && state.allTruncated,
+          scope: state.panelScope,
+          includeResolved: state.panelIncludeResolved,
+          selectedId: state.threadCommentId,
+        };
+      }
+      const key =
+        panel === null
+          ? null
+          : `panel:${panel.rows.map((row) => `${row.id}:${row.text}:${row.state}:${row.replies}:${row.answered}:${row.hasNewReply}:${row.page}`).join(",")}:${panel.truncated}:${panel.scope}:${panel.includeResolved}:${panel.selectedId ?? ""}:${panel.accent ?? ""}`;
+      return { key, panel };
+    },
+    ({ key, panel }) => {
+      if (key === lastLocalPanel) return;
+      lastLocalPanel = key;
+      void conversationRuntime(deps.props)
+        .browserComment.publishPanel(panel)
         .catch(() => undefined);
     },
   );
@@ -1908,6 +2075,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
       state?.phase === "on" ? state.comments : ambient && ambient.tabId === tabId ? ambient.comments : [];
     return {
       active: state !== null,
+      accent: agentAccent(),
       paused: state?.phase === "on" && state.paused,
       agentName: deps.props.agent?.name ?? "",
       unresolvedCount: comments.filter((comment) => comment.state !== "resolved").length,
@@ -1918,9 +2086,11 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
           : comments.map((comment) => ({
               id: comment.id,
               number: localCommentNumber(comments, comment.id),
+              page: comment.page,
               text: comment.text,
               state: comment.state,
               replies: comment.replies.length,
+              createdAt: comment.createdAt,
               onPage: true,
               answered: commentAnswered(comment),
               hasNewReply: false,
@@ -1931,18 +2101,7 @@ export function createBrowserStore(deps: BrowserStoreDeps) {
   async function showBrowserCommentList() {
     if (!canAnnotateBrowserPage() || teach()) return;
     if (!localComments()) await openLocalComments();
-    setLocalComments((state) =>
-      state
-        ? {
-            ...state,
-            listOpen: !state.listOpen,
-            composeOpen: false,
-            threadCommentId: null,
-            previewCommentId: null,
-            editing: false,
-          }
-        : state,
-    );
+    setLocalComments((state) => (state ? { ...state, listOpen: !state.listOpen } : state));
   }
 
   const browserAnnotate = (): BrowserAnnotateView | null => {
