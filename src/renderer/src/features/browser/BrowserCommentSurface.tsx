@@ -2,6 +2,7 @@ import {
   BROWSER_COMMENT_LIMITS,
   type BrowserCommentAction,
   type BrowserCommentComposePresentation,
+  type BrowserCommentListPresentation,
   type BrowserCommentPresentation,
   type BrowserCommentPreviewPresentation,
   type BrowserCommentThreadPresentation,
@@ -10,6 +11,7 @@ import {
 } from "@openbot/contracts/ipc";
 import {
   BrowserCommentComposeCard,
+  BrowserCommentListCard,
   BrowserCommentPreviewCard,
   BrowserCommentThreadCard,
 } from "@openbot/ui/features/browser/BrowserCommentCard";
@@ -26,6 +28,10 @@ function threadOf(presentation: BrowserCommentPresentation | null): BrowserComme
 
 function previewOf(presentation: BrowserCommentPresentation | null): BrowserCommentPreviewPresentation | null {
   return presentation?.kind === "preview" ? presentation : null;
+}
+
+function listOf(presentation: BrowserCommentPresentation | null): BrowserCommentListPresentation | null {
+  return presentation?.kind === "list" ? presentation : null;
 }
 
 export function BrowserCommentSurface() {
@@ -152,12 +158,20 @@ export function BrowserCommentSurface() {
       .catch(() => undefined);
     const resize = new ResizeObserver(schedule);
     if (host) resize.observe(host);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || presentation()?.kind !== "list") return;
+      event.preventDefault();
+      perform({ type: "close" });
+      close();
+    };
     window.addEventListener("resize", schedule);
+    window.addEventListener("keydown", onKeyDown);
     schedule();
     return () => {
       stop();
       resize.disconnect();
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("keydown", onKeyDown);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
   });
@@ -173,8 +187,11 @@ export function BrowserCommentSurface() {
                   <BrowserCommentComposeCard
                     label={compose().label}
                     text={composeText()}
+                    agentName={compose().agentName ?? ""}
+                    sendToAgent={compose().sendToAgent ?? true}
                     maxHeight={compose().maxHeight ?? BROWSER_COMMENT_LIMITS.height}
                     onText={changeComposeText}
+                    onSendToAgent={(value) => perform({ type: "sendToAgent", value })}
                     onSubmit={submitCompose}
                     onCancel={cancelCompose}
                     onClose={dismissCompose}
@@ -191,8 +208,11 @@ export function BrowserCommentSurface() {
                     reply={replyDrafts()[thread().comment.id] ?? ""}
                     editing={editing()}
                     editText={editText()}
+                    sendToAgent={thread().sendToAgent ?? true}
                     onReplyText={(text) => replyText(thread().comment, text)}
                     onReply={() => sendReply(thread().comment)}
+                    onSendToAgent={(value) => perform({ type: "sendToAgent", value })}
+                    onSend={() => perform({ type: "sendComment", commentId: thread().comment.id })}
                     onEditStart={() => {
                       setEditText(thread().comment.text);
                       setEditing(true);
@@ -209,6 +229,21 @@ export function BrowserCommentSurface() {
                       perform({ type: "close" });
                       close();
                     }}
+                  />
+                )}
+              </Match>
+              <Match when={listOf(current())}>
+                {(list) => (
+                  <BrowserCommentListCard
+                    rows={list().rows}
+                    agentName={list().agentName ?? ""}
+                    draftCount={list().rows.filter((row) => row.state === "draft").length}
+                    maxHeight={list().maxHeight ?? BROWSER_COMMENT_LIMITS.height}
+                    onSelect={(commentId) => {
+                      perform({ type: "select", commentId });
+                      close();
+                    }}
+                    onSendDrafts={() => perform({ type: "sendDrafts" })}
                   />
                 )}
               </Match>

@@ -562,6 +562,7 @@ export function createConversationViewScope(props: ConversationProps) {
     browserWindowOpen,
     takeoverPageRequest: controller.browserTakeoverPageRequest,
     setTakeoverPageRequest: controller.setBrowserTakeoverPageRequest,
+    sendPageCommentFiles: (body, files, receipt, target) => actions.sendCardFiles(body, files, receipt, target),
     panels: {
       activeRightPanel,
       paneShown,
@@ -614,6 +615,7 @@ export function createConversationViewScope(props: ConversationProps) {
     stopBrowserTeach,
     browserAnnotate,
     browserPageComments,
+    showBrowserCommentList,
     toggleBrowserComments,
     selectBrowserComment,
     canAnnotateBrowserPage,
@@ -2812,6 +2814,7 @@ export function createConversationViewScope(props: ConversationProps) {
     stopBrowserTeach,
     browserAnnotate,
     browserPageComments,
+    showBrowserCommentList,
     toggleBrowserComments,
     selectBrowserComment,
     canAnnotateBrowserPage,

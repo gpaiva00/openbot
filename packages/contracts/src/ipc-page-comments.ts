@@ -104,6 +104,11 @@ export interface PageCommentReplyInput {
   text: string;
 }
 
+export interface PageCommentMarkSentInput {
+  commentIds: string[];
+  messageId: string;
+}
+
 function isPageCommentNote(value: unknown): value is string {
   return isBoundedString(value, PAGE_COMMENT_LIMITS.text) && value.trim().length > 0;
 }
@@ -144,6 +149,14 @@ export function isPageCommentResolveInput(value: unknown): value is PageCommentR
 export function isPageCommentReplyInput(value: unknown): value is PageCommentReplyInput {
   return (
     hasOnlyKeys(value, ["commentId", "text"]) && isIdentifier(value.commentId) && isPageCommentReplyText(value.text)
+  );
+}
+
+export function isPageCommentMarkSentInput(value: unknown): value is PageCommentMarkSentInput {
+  return (
+    hasOnlyKeys(value, ["commentIds", "messageId"]) &&
+    isIdentifier(value.messageId) &&
+    isIdentifierList(value.commentIds, PAGE_COMMENT_LIMITS.commentsPerPage)
   );
 }
 
@@ -251,6 +264,10 @@ function hasOwnerAndPage(value: DynamicRecord): boolean {
 
 function isCount(value: unknown): value is number {
   return isNumber(value) && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isIdentifierList(value: unknown, maximum: number): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= maximum && value.every(isIdentifier);
 }
 
 function isBoundedList<Item>(

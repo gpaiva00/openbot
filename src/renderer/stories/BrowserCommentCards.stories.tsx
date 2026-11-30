@@ -1,6 +1,7 @@
 import type { PageComment } from "@openbot/contracts/ipc";
 import {
   BrowserCommentComposeCard,
+  BrowserCommentListCard,
   BrowserCommentPreviewCard,
   BrowserCommentThreadCard,
 } from "@openbot/ui/features/browser/BrowserCommentCard";
@@ -56,8 +57,11 @@ function ThreadCard(props: { value: PageComment }) {
       reply={reply()}
       editing={false}
       editText={props.value.text}
+      sendToAgent
       onReplyText={setReply}
       onReply={fn()}
+      onSendToAgent={fn()}
+      onSend={fn()}
       onEditStart={fn()}
       onEditText={fn()}
       onEditSave={fn()}
@@ -82,8 +86,11 @@ export const Compose: Story = {
     <BrowserCommentComposeCard
       label="button “Start comments”"
       text=""
+      agentName="Chief"
       maxHeight={420}
+      sendToAgent
       onText={fn()}
+      onSendToAgent={fn()}
       onSubmit={fn()}
       onCancel={fn()}
       onClose={fn()}
@@ -96,8 +103,11 @@ export const ComposeWithText: Story = {
     <BrowserCommentComposeCard
       label="paragraph “Show the count of open comments”"
       text="Put the count next to the time."
+      agentName="Chief"
       maxHeight={420}
+      sendToAgent={false}
       onText={fn()}
+      onSendToAgent={fn()}
       onSubmit={fn()}
       onCancel={fn()}
       onClose={fn()}
@@ -111,4 +121,48 @@ export const ThreadWithReplies: Story = { render: () => <ThreadCard value={answe
 
 export const Preview: Story = {
   render: () => <BrowserCommentPreviewCard comment={answered} number={1} maxHeight={420} />,
+};
+
+export const List: Story = {
+  render: () => (
+    <BrowserCommentListCard
+      rows={[
+        {
+          id: "comment-1",
+          number: 1,
+          text: comment.text,
+          state: "draft",
+          replies: 0,
+          onPage: true,
+          answered: false,
+          hasNewReply: false,
+        },
+        {
+          id: "comment-2",
+          number: 2,
+          text: "Make the heading shorter.",
+          state: "sent",
+          replies: 2,
+          onPage: true,
+          answered: true,
+          hasNewReply: true,
+        },
+        {
+          id: "comment-3",
+          number: 3,
+          text: "Remove the old note.",
+          state: "resolved",
+          replies: 0,
+          onPage: false,
+          answered: false,
+          hasNewReply: false,
+        },
+      ]}
+      agentName="Chief"
+      draftCount={1}
+      maxHeight={420}
+      onSelect={fn()}
+      onSendDrafts={fn()}
+    />
+  ),
 };

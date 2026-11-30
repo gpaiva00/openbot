@@ -10,6 +10,7 @@ import {
   parsePageCommentCreate,
   parsePageCommentList,
   parsePageCommentListPages,
+  parsePageCommentMarkSent,
   parsePageCommentRemove,
   parsePageCommentReply,
   parsePageCommentResolve,
@@ -76,6 +77,13 @@ export function pageCommentIpcHandlers({
       reply: authorizedHandler(fromMainRenderer, parsePageCommentReply, async (_event, input) => {
         await ownedComment(input.commentId);
         return Effect.runPromise(pageComments.addReply(input.commentId, "user", input.text));
+      }),
+      markSent: authorizedHandler(fromMainRenderer, parsePageCommentMarkSent, async (_event, input) => {
+        const comments = await Promise.all(input.commentIds.map((commentId) => ownedComment(commentId)));
+        const [first] = comments;
+        if (!first || comments.some((comment) => comment.agentId !== first.agentId))
+          throw new Error("The comments belong to different agents.");
+        await Effect.runPromise(pageComments.markSent(first.agentId, input.commentIds, input.messageId));
       }),
     },
   };

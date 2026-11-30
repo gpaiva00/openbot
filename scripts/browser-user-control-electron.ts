@@ -734,11 +734,11 @@ async function main(): Promise<void> {
         }
         return pinsNow(holder);
       };
-      const press = async (x: number, y: number, count: number) => {
+      const press = async (x: number, y: number, count: number, holder: BrowserUserControlHolder = local) => {
         contents.sendInputEvent({ type: "mouseMove", x, y });
         contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
         contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
-        return waitPins(count);
+        return waitPins(count, holder);
       };
       const viewPress = async (x: number, y: number, count: number, holder: BrowserUserControlHolder = local) => {
         for (const action of ["move", "down", "up"] as const)
@@ -779,7 +779,11 @@ async function main(): Promise<void> {
       };
       const markersSchema = z.union([
         z.null(),
-        z.object({ labels: z.string(), centers: z.array(z.object({ x: z.number(), y: z.number() })) }),
+        z.object({
+          labels: z.string(),
+          centers: z.array(z.object({ x: z.number(), y: z.number() })),
+          dots: z.array(z.number()),
+        }),
       ]);
       const waitMarkers = async (count: number) => {
         for (let attempt = 0; attempt < 400; attempt += 1) {
@@ -808,6 +812,7 @@ async function main(): Promise<void> {
                       const box = item.getBoundingClientRect();
                       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
                     }),
+                    dots: items.map((item) => item.querySelectorAll("span").length),
                   };
                 })()`,
                 contextId: world.executionContextId,
@@ -1039,8 +1044,68 @@ async function main(): Promise<void> {
 
       await runCauseEffect(host.startAnnotate(tab.id, local));
       await press(50, 25, 1);
-      host.releaseUserControl(tab.id);
-      assert.deepEqual(pinsNow(), [], "A released tab kept its comments.");
+      const captured = await runCauseEffect(host.captureAnnotate(tab.id, local));
+      assert(captured?.startsWith("data:image/png;base64,"), "The comment capture has no PNG picture.");
+      assert((captured?.length ?? 0) <= 1_400_000, "The comment capture is too large.");
+      assert.equal(listed(tab.id)?.userControl, true, "The comment capture ended the comments.");
+      assert.equal((await waitMarkers(1))?.labels, "1", "The comment capture removed the markers.");
+      recordCases("annotate-capture-gives-png", "annotate-capture-keeps-session", "annotate-capture-keeps-markers");
+
+      await runCauseEffect(host.stopAnnotate(tab.id, local, false));
+      const localHolder = { kind: "local" as const };
+      await runCauseEffect(host.startAnnotate(tab.id, localHolder));
+      await press(50, 25, 1, localHolder);
+      const nextPause = () =>
+        new Promise<boolean>((resolve) => {
+          const stop = host.onAnnotatePaused((pausedTabId, paused) => {
+            if (pausedTabId !== tab.id) return;
+            stop();
+            resolve(paused);
+          });
+        });
+      const paused = nextPause();
+      Effect.runFork(host.awaitUserControlRelease(tab.id));
+      assert.equal(await paused, true, "The comments did not pause for the agent.");
+      assert.equal(listed(tab.id)?.userControl, undefined, "A paused comment kept the tab.");
+      assert(await waitMarkerGone(), "A paused comment kept its markers.");
+      assert.deepEqual(pinsNow(localHolder), await waitPins(1, localHolder), "A pause lost the unsaved pin.");
+      recordCases("annotate-pauses-for-agent", "annotate-pause-keeps-pin", "annotate-pause-removes-markers");
+
+      const resumed = nextPause();
+      assert.equal(await resumed, false, "The comments did not resume.");
+      assert.equal(listed(tab.id)?.userControl, true, "The resumed comments did not take the tab.");
+      assert.equal((await waitMarkers(1))?.labels, "1", "The resumed comments did not draw the marker.");
+      recordCases("annotate-resumes", "annotate-resume-draws-marker");
+
+      const pin = pinsNow(localHolder)[0];
+      assert(pin, "The resumed comments lost their pin.");
+      if (!pin) throw new Error("The resumed comments lost their pin.");
+      assert(host.annotateCard(tab.id, pin.id, localHolder), "The comment card did not open.");
+      const delayed = nextPause();
+      Effect.runFork(host.awaitUserControlRelease(tab.id));
+      Effect.runFork(host.awaitUserControlRelease(tab.id));
+      await turn();
+      assert.equal(listed(tab.id)?.userControl, true, "A comment with a card open paused.");
+      host.closeAnnotateCard(tab.id);
+      assert.equal(await delayed, true, "The comments did not pause when the card closed.");
+      assert(await waitMarkerGone(), "The paused comments kept their markers.");
+      recordCases("annotate-pause-waits-for-card", "annotate-pause-second-wait");
+      const resumedAgain = nextPause();
+      assert.equal(await resumedAgain, false, "The comments did not resume after the card closed.");
+      assert.equal((await waitMarkers(1))?.labels, "1", "The resumed comments did not draw the marker again.");
+      recordCases("annotate-resume-after-card");
+
+      const pausedAgain = nextPause();
+      Effect.runFork(host.awaitUserControlRelease(tab.id));
+      assert.equal(await pausedAgain, true, "The comments did not pause again.");
+      await runCauseEffect(host.loadUrl(tab.id, `${origin}/annotate?token=QUERY-SECRET#part`));
+      const resumedAfterNavigation = nextPause();
+      assert.equal(await resumedAfterNavigation, false, "The comments did not resume on the same page.");
+      assert.equal(listed(tab.id)?.userControl, true, "A pause and navigation ended the comments.");
+      recordCases("annotate-pause-survives-navigation", "annotate-resume-same-page");
+
+      await runCauseEffect(host.stopAnnotate(tab.id, localHolder, false));
+      assert.deepEqual(pinsNow(localHolder), [], "A released tab kept its comments.");
       assert(await waitMarkerGone(), "A released tab kept its markers.");
       recordCases("annotate-ends-with-control");
 
@@ -1140,19 +1205,19 @@ async function main(): Promise<void> {
       };
       const page = async (expression: string) => contents.executeJavaScript(expression);
       const presses = async () => Number(await page("window.presses"));
-      const pinCount = () => host.annotatePins(tab.id, local).length;
-      const waitPins = async (count: number) => {
-        for (let attempt = 0; attempt < 400 && pinCount() < count; attempt += 1) {
+      const pinCount = (holder: BrowserUserControlHolder = local) => host.annotatePins(tab.id, holder).length;
+      const waitPins = async (count: number, holder: BrowserUserControlHolder = local) => {
+        for (let attempt = 0; attempt < 400 && pinCount(holder) < count; attempt += 1) {
           if (attempt % 20 === 19) await new Promise((resolve) => setTimeout(resolve, 5));
           else await turn();
         }
-        return host.annotatePins(tab.id, local);
+        return host.annotatePins(tab.id, holder);
       };
-      const press = async (x: number, y: number, count: number) => {
+      const press = async (x: number, y: number, count: number, holder: BrowserUserControlHolder = local) => {
         contents.sendInputEvent({ type: "mouseMove", x, y });
         contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
         contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
-        return waitPins(count);
+        return waitPins(count, holder);
       };
       const refused = async (tabId: string) =>
         runCauseEffect(host.startAnnotate(tabId, local)).then(
@@ -1411,7 +1476,11 @@ async function main(): Promise<void> {
       };
       const markersSchema = z.union([
         z.null(),
-        z.object({ labels: z.string(), centers: z.array(z.object({ x: z.number(), y: z.number() })) }),
+        z.object({
+          labels: z.string(),
+          centers: z.array(z.object({ x: z.number(), y: z.number() })),
+          dots: z.array(z.number()),
+        }),
       ]);
       const markers = async () => {
         const owned = !contents.debugger.isAttached();
@@ -1439,6 +1508,7 @@ async function main(): Promise<void> {
                     const box = item.getBoundingClientRect();
                     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
                   }),
+                  dots: items.map((item) => item.querySelectorAll("span").length),
                 };
               })()`,
               contextId: world.executionContextId,
@@ -1455,7 +1525,8 @@ async function main(): Promise<void> {
       const waitMarkers = async (count: number) => {
         for (let attempt = 0; attempt < 400; attempt += 1) {
           const read = await markers();
-          if (read === null ? count === 0 : read.centers.length === count) return read ?? { labels: "", centers: [] };
+          if (read === null ? count === 0 : read.centers.length === count)
+            return read ?? { labels: "", centers: [], dots: [] };
           if (attempt % 10 === 9) await new Promise((resolve) => setTimeout(resolve, 20));
           else await turn();
         }
@@ -1511,6 +1582,22 @@ async function main(): Promise<void> {
         "The local state did not report the comments on the page.",
       );
       recordCases("annotate-local-saved-markers-drawn");
+
+      host.markAnnotateReply("fixture-agent", pagePath, "comment-1");
+      let dotted = await waitMarkers(2);
+      for (let attempt = 0; attempt < 200 && dotted?.dots.join(",") !== "1,0"; attempt += 1) {
+        await turn();
+        dotted = await waitMarkers(2);
+      }
+      assert.equal(dotted?.dots.join(","), "1,0", "A new agent reply drew no dot on its marker.");
+      host.clearAnnotateReplyDots(tab.id, ["comment-1"]);
+      dotted = await waitMarkers(2);
+      for (let attempt = 0; attempt < 200 && dotted?.dots.join(",") !== "0,0"; attempt += 1) {
+        await turn();
+        dotted = await waitMarkers(2);
+      }
+      assert.equal(dotted?.dots.join(","), "0,0", "An opened agent reply kept its dot.");
+      recordCases("annotate-local-reply-dot", "annotate-local-reply-dot-clears");
 
       let hoveredComment: string | null = null;
       const stopPreviewHover = host.onAnnotateHover((hover) => {

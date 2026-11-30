@@ -2,6 +2,7 @@ import {
   isPageCommentCreateInput,
   isPageCommentListInput,
   isPageCommentListPagesInput,
+  isPageCommentMarkSentInput,
   isPageCommentRemoveInput,
   isPageCommentReplyInput,
   isPageCommentResolveInput,
@@ -9,6 +10,7 @@ import {
   type PageCommentCreateInput,
   type PageCommentListInput,
   type PageCommentListPagesInput,
+  type PageCommentMarkSentInput,
   type PageCommentRemoveInput,
   type PageCommentReplyInput,
   type PageCommentResolveInput,
@@ -22,6 +24,11 @@ export function parsePageCommentCreate(value: unknown): PageCommentCreateInput {
 
 export function parsePageCommentList(value: unknown): PageCommentListInput {
   if (!isPageCommentListInput(value)) throw new Error("Invalid page comment list request.");
+  return value;
+}
+
+export function parsePageCommentMarkSent(value: unknown): PageCommentMarkSentInput {
+  if (!isPageCommentMarkSentInput(value)) throw new Error("Invalid page comment sent request.");
   return value;
 }
 

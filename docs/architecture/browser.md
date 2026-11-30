@@ -314,14 +314,15 @@ phone. `bun scripts/browser-user-control-e2e.ts` covers the recording, and
 needs an agent and also `browser-user-control-v1`, and it is not in a channel and not on mobile. It
 is local only in this stage: on a remote server and in the web client the earlier bar and its flow
 stay as they are.
-For a local tab, the address row has a comment toggle with `aria-pressed` and a small chevron menu
+For a local tab, the address row has a comment toggle with `aria-pressed` and a small chevron button
 before the page menu. A blue dot marks a page with unresolved comments. The toggle turns the mode on
-and off. The chevron menu opens the comments of this page: number, the first line of the text, the
-state and the reply count. Resolved comments stay in a collapsed group. A press on a row turns the
-mode on, scrolls the page to the marker and opens its thread card. The composer `+` item and the page
-menu item turn the mode on too. A tab with no http(s) page opens the full view with the mode waiting,
-and the mode starts when the tab first shows an http(s) page. There is no bar above a local page and
-the page keeps its full height.
+and off. The chevron button opens a list card over the page at its top right, 340 px wide with the
+same maximum height as the other cards, so the page stays visible. The list has the same rows, the
+resolved group and the send-drafts button. Escape or a press on the page closes it. A press on a row
+turns the mode on, scrolls the page to the marker and opens its thread card. The composer `+` item and
+the page menu item turn the mode on too. A tab with no http(s) page opens the full view with the mode
+waiting, and the mode starts when the tab first shows an http(s) page. There is no bar above a local
+page and the page keeps its full height.
 
 `BrowserHost.startAnnotate` gives the agent's tab to the person. It refuses a secret tab, a private
 tab, a tab without an owner agent, a filled card, a page that is not http(s), and a tab that records
@@ -385,32 +386,73 @@ agent and the page of each change. A deleted agent deletes its comments and thei
 stay on this computer; no Team API route reads them.
 
 The comment card over the page is one closed presentation: `compose` with the pin, its label and its
-text; `thread` with the comment, its number and the agent name; and `preview` with the comment and
-its number. The main process adds the maximum card height: 60 % of the page height in CSS pixels. It
+text; `thread` with the comment, its number, the agent name and its send choice; `list` with the rows;
+and `preview` with the comment and its number. The main process adds the maximum card height: 60 % of the page height in CSS pixels. It
 sends the maximum again when the page changes size. The card measures its natural height inside that
 maximum. The `preview` shows the author, the time, the first 4 lines and the reply count. It takes no
 focus and accepts no action, and it closes 150 ms after the hover ends. It does not close an open
 thread or compose card. A preview does not register a card: the host keeps the hover reads and the
 outline stays off while the pointer is on a marker. A card that opens closes the preview. A card
 follows its marker when the host reads a new scroll point.
-The compose card has the muted element label, a text area, and the cancel and submit buttons. Enter
-submits and Shift+Enter adds a line. Escape with text closes the card and keeps the unsaved pin and
-its text; a press on that pin opens it again. Escape with no text, or cancel, drops the pin. A submit
-saves the comment as `draft` and closes the card. A second submit of the same pin does nothing. An
+The compose card has the muted element label, a text area, a "Send to {agent}" checkbox, and the
+cancel and submit buttons. The checkbox is on by default and keeps the last choice while the app
+runs. Enter submits and Shift+Enter adds a line. Escape with text closes the card and keeps the
+unsaved pin and its text; a press on that pin opens it again. Escape with no text, or cancel, drops
+the pin. A submit saves the comment as `draft` and closes the card. With the checkbox on, it also
+sends the comment to the agent's main chat at once. A second submit of the same pin does nothing. An
 unsaved text stays while the mode stays on and the same page shows. The thread card shows the text,
 the time and the replies in order, with a reply text area. Its head has Resolve or Reopen, Edit for a
 draft, Remove with an inline confirmation, and Close. A reply from the agent shows the agent name.
-The thread scrolls inside the card. Each action goes to the main renderer or to the `pageComments`
-handlers with the same sender check. The draft reply text survives a data refresh of the same
-comment. A press on a list row for a comment that is not on the page opens its thread card at the top
-right of the page.
+The thread scrolls inside the card. It has a Send button while the comment is a draft, and its
+reply box has the same send choice: with it on, a reply is saved and the comment is sent to the agent.
+Each action goes to the main renderer or to the `pageComments` handlers with the same sender check.
+The draft reply text survives a data refresh of the same comment. A press on a list row for a comment
+that is not on the page opens its thread card at the top right of the page.
+
+A send builds one short message with the page host and path, and attaches `page-comments.txt` and,
+when the capture gives one, `page-comments.png`. The text file has the page address, then for each
+comment its number, its comment id, the role and name, the text, and the earlier thread lines. Every
+whitespace run in a person's text becomes one space, so the text cannot make a "Comment N" line or an
+id line. The message asks the agent to answer with the `reply_page_comments` tool by comment id. A
+send never closes the full view, changes the panel or moves the focus out of the page. The list's
+"Send {n} drafts" sends all drafts of the page in one message. When the chat accepts the message, the
+main renderer calls `pageComments.markSent` with the real message id and the comments of one agent.
+When the chat cannot send, the comments stay drafts and a toast says so. A double press sends
+once. The sends wait in a queue: each send waits for the accept or the failure of the one before,
+with a 60 second limit, and a send works while the session is paused without a picture.
+
+`captureAnnotate` gives the visible page with the markers and without the outline, with the limits and
+refusals of the stop picture, and does not end the session. `reply_page_comments` takes 1 to 20
+replies with a text of 1 to 4,000 characters, and adds an `agent` reply to the comments of the calling
+agent only. It works in the main chat and the side threads of that agent and is refused in a channel
+and in an external chat, as `request_location` is. An unknown or foreign id gives "not found" for
+that item and the other items still work. The agent cannot resolve, edit, remove or create a comment.
+A reply shows at once in the thread card, as a dot on the marker until its thread opens, and in the
+list row. The main process keeps the unread reply set in memory; the renderer clears it for the
+comment that the person opens. A sent comment shows "Sent" until the first agent reply and then
+"Answered". No database column is added for that state. A resolved comment has no number in the list
+or in its thread. The list button opens the list over an open compose or thread card and keeps the
+unsaved compose text; a new card closes the list, and a second press closes it.
+
+While a local comment session holds the tab, an agent browser call on that tab waits. The host then
+pauses the session when no compose or thread card is open, or as soon as one closes and at most after
+60 seconds: it removes the markers and the outline, releases the control, keeps the session data and
+emits `annotatePaused` with `paused: true`. The toolbar button shows that the agent uses the page, and
+a press during the pause goes to the page as usual. Leaving the full view, changing the agent, the
+server or the tab, and closing the window end the local mode and give the control back; the host also
+ends it when the tab closes. When no agent browser call used the tab for 2
+seconds and its control session ended, the host takes the control again, restores the markers and the
+same unsaved pin when the document is the same, and emits `annotatePaused` with `paused: false`. It
+does not resume when the person turned the mode off or took another path. A remote holder does not
+pause. The host also closes a list card on a press on the page and emits `annotateListClosed`.
 
 The routes stay `POST /v1/browser/annotate/start` (`{ tabId }`, answers `{}`), `/pins`
 (`{ tabId }`, answers `{ pins }`), `/remove` (`{ tabId, pinId }`, answers `{ pins }`) and `/stop`
 (`{ tabId, save }`). The IPC endpoints `startAnnotate`, `listAnnotatePins`, `removeAnnotatePin`,
-`stopAnnotate`, `scrollToAnnotateComment` and the events `annotateChanged`, `annotateHover` and
-`annotateEnded` mirror them. `bun scripts/browser-user-control-e2e.ts` covers the comments, and
-`bun run test:team-api-routes` covers the routes.
+`stopAnnotate`, `captureAnnotate`, `scrollToAnnotateComment` and the events `annotateChanged`,
+`annotateHover`, `annotateEnded`, `annotatePaused` and `annotateListClosed` mirror them. The local IPC
+group `pageComments` also has `markSent`. `bun scripts/browser-user-control-e2e.ts` covers the
+comments, the pause and `captureAnnotate`, and `bun run test:team-api-routes` covers the routes.
 
 When the first read of a snapshot finds a loading marker that a person can see (`aria-busy="true"`,
 or a class that contains `skeleton` or `shimmer`), the snapshot waits in the page until the markers

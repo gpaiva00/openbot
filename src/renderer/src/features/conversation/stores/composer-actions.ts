@@ -50,6 +50,11 @@ export interface VoiceSend {
   onFailed: () => void;
 }
 
+export interface SendReceipt {
+  onAccepted?: ((messageId: string) => void) | undefined;
+  onFailed?: (() => void) | undefined;
+}
+
 export interface PastePreview {
   id: string;
   draftKey: string;
@@ -847,6 +852,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     text: string,
     voice?: VoiceSend,
     steer = false,
+    receipt?: SendReceipt,
   ): void {
     const onScreen = () => targetShown(target);
     if (onScreen()) deps.followSentMessage();
@@ -870,13 +876,18 @@ export function createComposerActions(deps: ComposerActionsDeps) {
         target,
         pending.clientMessageId,
         pending.voiceRecordingDraftId ?? undefined,
-      );
+      ).catch((error: unknown) => {
+        receipt?.onFailed?.();
+        throw error;
+      });
       if ("messageId" in result) {
         dictatedSent?.(result.messageId);
+        receipt?.onAccepted?.(result.messageId);
         if (steer && onScreen()) steerQueued?.(result.messageId);
       } else {
         playActionSound("error");
         voice?.onFailed();
+        receipt?.onFailed?.();
       }
       return result;
     });
@@ -987,8 +998,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return sendCardMessage(body, target);
   }
 
-  async function sendCardFiles(body: string, files: readonly File[]): Promise<boolean> {
-    const target = deps.currentTarget();
+  async function sendCardFiles(
+    body: string,
+    files: readonly File[],
+    receipt?: SendReceipt,
+    targetOverride?: ConversationTarget,
+  ): Promise<boolean> {
+    const target = targetOverride ?? deps.currentTarget();
     if (!target || deps.submitting() || !deps.agentReady()) return false;
     const runtime = conversationRuntime(deps.props);
     const attachments = await importPastedFiles(
@@ -1001,7 +1017,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
         void runtime.agent.discardDraftAttachment(attachment.id, target.serverId).catch(() => undefined);
       return false;
     }
-    queueSend(target, { text: body, attachments, replyToMessageId: null }, body);
+    queueSend(target, { text: body, attachments, replyToMessageId: null }, body, undefined, false, receipt);
     return true;
   }
 

@@ -4,6 +4,8 @@ import {
   type AvatarHue,
   BROWSER_CONTROL_ACTIONS,
   BROWSER_CONTROL_DETAIL_ACTIONS,
+  type BrowserAnnotateCaptureInput,
+  type BrowserAnnotateClearRepliesInput,
   type BrowserAnnotateRemoveInput,
   type BrowserAnnotateScrollInput,
   type BrowserAnnotateStopInput,
@@ -71,6 +73,19 @@ export function parseBrowserNavigate(value: unknown): BrowserNavigateInput {
 export function parseBrowserTeachStop(value: unknown): BrowserTeachStopInput {
   if (!isObject(value) || !isBoolean(value.save)) throw new Error("Invalid browser teach request.");
   return { tabId: requireString(value.tabId, "tabId"), save: value.save };
+}
+
+export function parseBrowserAnnotateCapture(value: unknown): BrowserAnnotateCaptureInput {
+  if (!isObject(value)) throw new Error("Invalid browser annotate request.");
+  return { tabId: requireString(value.tabId, "tabId") };
+}
+
+export function parseBrowserAnnotateClearReplies(value: unknown): BrowserAnnotateClearRepliesInput {
+  if (!isObject(value) || !Array.isArray(value.commentIds)) throw new Error("Invalid browser annotate request.");
+  return {
+    tabId: requireString(value.tabId, "tabId"),
+    commentIds: value.commentIds.map((commentId) => requireString(commentId, "commentId")),
+  };
 }
 
 export function parseBrowserAnnotateRemove(value: unknown): BrowserAnnotateRemoveInput {

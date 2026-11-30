@@ -246,6 +246,18 @@ export const requestLocationToolSchema = z.strictObject({
   reason: uiTextSchema(UI_BLOCK_LIMITS.title).describe("Why you need it, in the user's language."),
 });
 
+export const replyPageCommentsToolSchema = z.strictObject({
+  replies: z
+    .array(
+      z.strictObject({
+        commentId: z.string().min(1).max(INPUT_LIMITS.identifier),
+        text: z.string().trim().min(1).max(4_000),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+
 export const saveApiKeyToolSchema = z.strictObject({
   name: apiKeyNameSchema,
   key: z.string().trim().min(1).max(VAULT_API_KEY_LIMIT).describe("The value, as you got it."),
@@ -751,6 +763,15 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     description:
       'Ask the user for their current location when the request needs where they are, such as places near them or local weather. This computer\'s location is not theirs. Result: "shared" with latitude, longitude, accuracyMeters and capturedAt, or with a typed place; "declined"; or "expired". Not in a channel or an external chat.',
     shape: requestLocationToolSchema.shape,
+  },
+  {
+    name: "reply_page_comments",
+    description: [
+      "Answer comments that a person put on a page in the browser. Send one reply for each comment id, with the comment id from page-comments.txt. The person sees each reply in the comment thread.",
+      "It works only for the comments of the calling agent, in the main chat or a side thread. Not in a channel or an external chat.",
+      'Result JSON: {"replies":[{"commentId","status"}]}, where status is "replied", "not-found" for an unknown or foreign comment, or "not-added" when the comment has too many replies.',
+    ].join(" "),
+    shape: replyPageCommentsToolSchema.shape,
   },
   {
     name: "list_api_keys",

@@ -45,6 +45,7 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     stopBrowserTeach,
     browserAnnotate,
     browserPageComments,
+    showBrowserCommentList,
     toggleBrowserComments,
     selectBrowserComment,
     canAnnotateBrowserPage,
@@ -107,9 +108,13 @@ export default function BrowserFullViewAdapter(adapter: { pane?: BrowserPaneMode
     if (!current) return undefined;
     return {
       active: current.active,
+      paused: current.paused,
+      agentName: current.agentName,
       unresolvedCount: current.unresolvedCount,
+      draftCount: current.draftCount,
       rows: current.rows,
       onToggle: () => void toggleBrowserComments(),
+      onShowList: () => void showBrowserCommentList(),
       onSelect: (commentId: string) => void selectBrowserComment(commentId),
     };
   });

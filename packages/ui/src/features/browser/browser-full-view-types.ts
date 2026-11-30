@@ -45,13 +45,19 @@ export interface BrowserCommentRow {
   state: "draft" | "sent" | "resolved";
   replies: number;
   onPage: boolean;
+  answered: boolean;
+  hasNewReply: boolean;
 }
 
 export interface BrowserCommentsProps {
   active: boolean;
+  paused: boolean;
+  agentName: string;
   unresolvedCount: number;
+  draftCount: number;
   rows: readonly BrowserCommentRow[];
   onToggle: () => void;
+  onShowList: () => void;
   onSelect: (commentId: string) => void;
 }
 

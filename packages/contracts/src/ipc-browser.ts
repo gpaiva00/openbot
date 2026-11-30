@@ -112,6 +112,24 @@ export interface BrowserAnnotateEnded {
   tabId: string;
 }
 
+export interface BrowserAnnotatePaused {
+  tabId: string;
+  paused: boolean;
+}
+
+export interface BrowserAnnotateListClosed {
+  tabId: string;
+}
+
+export interface BrowserAnnotateCaptureInput {
+  tabId: string;
+}
+
+export interface BrowserAnnotateClearRepliesInput {
+  tabId: string;
+  commentIds: string[];
+}
+
 export interface BrowserAnnotateMarker {
   id: string;
   x: number;

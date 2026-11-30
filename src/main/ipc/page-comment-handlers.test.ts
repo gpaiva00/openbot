@@ -75,6 +75,7 @@ function register(options: RegisterOptions = {}) {
   const removed: string[] = [];
   const resolved: Array<{ commentId: string; resolved: boolean }> = [];
   const replies: Array<{ commentId: string; author: string; text: string }> = [];
+  const sent: Array<{ agentId: string; commentIds: readonly string[]; messageId: string }> = [];
   const current = options.comment === undefined ? COMMENT : options.comment;
   const { pageComments } = pageCommentIpcHandlers({
     pageComments: {
@@ -103,7 +104,10 @@ function register(options: RegisterOptions = {}) {
         removed.push(commentId);
         return Effect.succeed(undefined);
       },
-      markSent: () => Effect.succeed(undefined),
+      markSent: (agentId, commentIds, messageId) => {
+        sent.push({ agentId, commentIds, messageId });
+        return Effect.succeed(undefined);
+      },
       resolve: (commentId, isResolved) => {
         resolved.push({ commentId, resolved: isResolved });
         return Effect.succeed(COMMENT);
@@ -132,7 +136,7 @@ function register(options: RegisterOptions = {}) {
     if (!listener) throw new Error(`No handler for ${name}.`);
     return listener(event(senderId), payload);
   };
-  return { created, listed, pages, texts, removed, resolved, replies, call };
+  return { created, listed, pages, texts, removed, resolved, replies, sent, call };
 }
 
 beforeEach(() => registrations.clear());
@@ -194,6 +198,21 @@ describe("page comment handlers", () => {
       "Unknown agent.",
     );
     expect([foreign.texts, foreign.removed, foreign.resolved, foreign.replies]).toEqual([[], [], [], []]);
+  });
+
+  it("marks only the drafts of one agent as sent with the real message id", async () => {
+    const { sent, call } = register();
+    await call("markSent", MAIN_ID, { commentIds: ["comment-1"], messageId: "message-1" });
+    expect(sent).toEqual([{ agentId: "chief", commentIds: ["comment-1"], messageId: "message-1" }]);
+    expect(() => call("markSent", OVERLAY_ID, { commentIds: ["comment-1"], messageId: "message-1" })).toThrow(
+      "outside the main renderer",
+    );
+    expect(() => call("markSent", MAIN_ID, { commentIds: [], messageId: "message-1" })).toThrow(
+      "Invalid page comment sent request.",
+    );
+    expect(() => call("markSent", MAIN_ID, { commentIds: ["comment-1"], messageId: "" })).toThrow(
+      "Invalid page comment sent request.",
+    );
   });
 
   it("refuses a comment that no longer exists", async () => {

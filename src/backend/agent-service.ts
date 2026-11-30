@@ -374,6 +374,7 @@ import type { MessagePinRefused } from "./message-pins";
 import { isAnswer, MessagingThreads, toMessagingThreadFailed } from "./messaging/messaging-threads";
 import type { NearWallet } from "./near-wallet";
 import type { CustomProviderConfig } from "./opencode-config";
+import type { PageCommentOperations } from "./page-comments/page-comment-store";
 import type { PasswordVault } from "./password-vault";
 import { canConfineProcesses } from "./process-confinement";
 import {
@@ -520,6 +521,7 @@ export interface AgentServiceOptions {
   githubConnector?: GitHubConnectorSource | null;
   passwordVault?: PasswordVault | null;
   vaultItems?: VaultItems | null;
+  pageComments?: PageCommentOperations | null;
   linkWallet?: LinkWallet | null;
   nearWallet?: NearWallet | null;
   agentApiKeys?: AgentApiKeys | null;
@@ -2268,6 +2270,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(options.mcpServerOwners === undefined ? {} : { mcpServerOwners: options.mcpServerOwners }),
       apiKeys: options.agentApiKeys ?? null,
       vaultItems: options.vaultItems ?? null,
+      pageComments: options.pageComments ?? null,
       codexSubagentParent: (childThreadId) => this.#turn.codexSubagentParent(childThreadId),
       hooks: {
         listAgents: () => this.listAgents(),

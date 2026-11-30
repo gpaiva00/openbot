@@ -7,6 +7,8 @@ import {
   type BrowserAnnotateComment,
   type BrowserAnnotateEnded,
   type BrowserAnnotateHover,
+  type BrowserAnnotateListClosed,
+  type BrowserAnnotatePaused,
   type BrowserAnnotatePin,
   type BrowserAnnotateResult,
   type BrowserAnnotateState,
@@ -312,6 +314,20 @@ export function decodeBrowserAnnotateHover(value: unknown): BrowserAnnotateHover
 export function decodeBrowserAnnotateEnded(value: unknown): BrowserAnnotateEnded {
   const ended = decodeRecord(value, "browser annotate ended");
   return { tabId: requiredString(ended, "tabId") };
+}
+
+export function decodeBrowserAnnotatePaused(value: unknown): BrowserAnnotatePaused {
+  const paused = decodeRecord(value, "browser annotate paused");
+  return { tabId: requiredString(paused, "tabId"), paused: requiredBoolean(paused, "paused") };
+}
+
+export function decodeBrowserAnnotateListClosed(value: unknown): BrowserAnnotateListClosed {
+  const closed = decodeRecord(value, "browser annotate list closed");
+  return { tabId: requiredString(closed, "tabId") };
+}
+
+export function decodeBrowserAnnotateImage(value: unknown): string | null {
+  return annotateImage(value);
 }
 
 function annotateComments(value: unknown): BrowserAnnotateComment[] {

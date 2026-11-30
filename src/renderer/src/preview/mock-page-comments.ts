@@ -96,6 +96,14 @@ export function mockPageComments(seed: MockPageCommentSeed = {}): OpenBotDesktop
         updatedAt: now,
       });
     },
+    markSent: async ({ commentIds, messageId }) => {
+      const now = new Date().toISOString();
+      for (const commentId of commentIds) {
+        const comment = comments.get(commentId);
+        if (comment?.state !== "draft") continue;
+        save({ ...comment, state: "sent", messageId, updatedAt: now });
+      }
+    },
     onChanged: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

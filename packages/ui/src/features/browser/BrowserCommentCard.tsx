@@ -1,6 +1,6 @@
-import type { PageComment, PageCommentReply } from "@openbot/contracts/ipc";
+import type { BrowserCommentListRow, PageComment, PageCommentReply } from "@openbot/contracts/ipc";
 import { BROWSER_COMMENT_LIMITS } from "@openbot/contracts/ipc";
-import { Button, Check, Pencil, Send, Textarea, Trash2, Undo2, X } from "@openbot/ui";
+import { Button, Check, Checkbox, Pencil, Send, Textarea, Trash2, Undo2, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
@@ -8,8 +8,11 @@ export interface BrowserCommentComposeCardProps {
   label: string | null;
   text: string;
   maxHeight: number;
+  agentName: string;
+  sendToAgent: boolean;
   disabled?: boolean;
   onText: (text: string) => void;
+  onSendToAgent: (value: boolean) => void;
   onSubmit: () => void;
   onCancel: () => void;
   onClose: () => void;
@@ -23,9 +26,12 @@ export interface BrowserCommentThreadCardProps {
   reply: string;
   editing: boolean;
   editText: string;
+  sendToAgent: boolean;
   disabled?: boolean;
   onReplyText: (text: string) => void;
   onReply: () => void;
+  onSendToAgent: (value: boolean) => void;
+  onSend: () => void;
   onEditStart: () => void;
   onEditText: (text: string) => void;
   onEditSave: () => void;
@@ -39,6 +45,48 @@ export interface BrowserCommentPreviewCardProps {
   comment: PageComment;
   number: number;
   maxHeight: number;
+}
+
+export interface BrowserCommentListCardProps {
+  rows: readonly BrowserCommentListRow[];
+  agentName: string;
+  draftCount: number;
+  maxHeight: number;
+  disabled?: boolean;
+  onSelect: (commentId: string) => void;
+  onSendDrafts: () => void;
+}
+
+const COMMENT_STATE_KEY = {
+  draft: "browser.comment.state.draft",
+  sent: "browser.comment.state.sent",
+  resolved: "browser.comment.state.resolved",
+  answered: "browser.comment.state.answered",
+} as const;
+
+function commentStateKey(row: BrowserCommentListRow): (typeof COMMENT_STATE_KEY)[keyof typeof COMMENT_STATE_KEY] {
+  if (row.state === "sent" && row.answered) return COMMENT_STATE_KEY.answered;
+  return COMMENT_STATE_KEY[row.state];
+}
+
+function SendToAgent(props: {
+  checked: boolean;
+  disabled?: boolean | undefined;
+  agentName: string;
+  onChange: (value: boolean) => void;
+}) {
+  const { t } = useText();
+  return (
+    <span class="browser-comment-send-choice">
+      <Checkbox
+        checked={props.checked}
+        disabled={props.disabled}
+        aria-label={t("browser.comment.send.toAgent", { name: props.agentName })}
+        onChange={(event) => props.onChange(event.currentTarget.checked)}
+      />
+      <span>{t("browser.comment.send.toAgent", { name: props.agentName })}</span>
+    </span>
+  );
 }
 
 function relativeTime(iso: string, t: ReturnType<typeof useText>["t"], format: ReturnType<typeof useText>["format"]) {
@@ -89,26 +137,34 @@ export function BrowserCommentComposeCard(props: BrowserCommentComposeCardProps)
           }
         }}
       />
-      <div class="browser-comment-actions">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("browser.comment.cancel")}
-          title={t("browser.comment.cancel")}
+      <div class="browser-comment-footer">
+        <SendToAgent
+          checked={props.sendToAgent}
           disabled={props.disabled}
-          onClick={() => props.onCancel()}
-        >
-          <X aria-hidden="true" />
-        </Button>
-        <Button
-          size="icon-sm"
-          aria-label={t("browser.comment.submit")}
-          title={t("browser.comment.submit")}
-          disabled={props.disabled || props.text.trim().length === 0}
-          onClick={() => props.onSubmit()}
-        >
-          <Send aria-hidden="true" />
-        </Button>
+          agentName={props.agentName}
+          onChange={(value) => props.onSendToAgent(value)}
+        />
+        <div class="browser-comment-actions">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("browser.comment.cancel")}
+            title={t("browser.comment.cancel")}
+            disabled={props.disabled}
+            onClick={() => props.onCancel()}
+          >
+            <X aria-hidden="true" />
+          </Button>
+          <Button
+            size="icon-sm"
+            aria-label={t("browser.comment.submit")}
+            title={t("browser.comment.submit")}
+            disabled={props.disabled || props.text.trim().length === 0}
+            onClick={() => props.onSubmit()}
+          >
+            <Send aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -121,11 +177,34 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
   return (
     <div class="browser-comment-card browser-comment-thread" style={{ "max-height": `${props.maxHeight}px` }}>
       <div class="browser-comment-thread-head">
-        <span class="browser-comment-number" aria-hidden="true">
-          {props.number}
-        </span>
+        <Show when={props.number > 0}>
+          <span class="browser-comment-number" aria-hidden="true">
+            {props.number}
+          </span>
+        </Show>
         <span class="browser-comment-author">{t("browser.comment.you")}</span>
         <span class="browser-comment-time">{relativeTime(props.comment.createdAt, t, format)}</span>
+        <span class="browser-comment-state" data-state={props.comment.state}>
+          {t(
+            COMMENT_STATE_KEY[
+              props.comment.state === "sent" && props.comment.replies.some((reply) => reply.author === "agent")
+                ? "answered"
+                : props.comment.state
+            ],
+          )}
+        </span>
+        <Show when={props.comment.state === "draft"}>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("browser.comment.send.now")}
+            title={t("browser.comment.send.now")}
+            disabled={props.disabled}
+            onClick={() => props.onSend()}
+          >
+            <Send aria-hidden="true" />
+          </Button>
+        </Show>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -247,6 +326,12 @@ export function BrowserCommentThreadCard(props: BrowserCommentThreadCardProps) {
         </Show>
       </div>
       <div class="browser-comment-reply-box">
+        <SendToAgent
+          checked={props.sendToAgent}
+          disabled={props.disabled}
+          agentName={props.agentName ?? ""}
+          onChange={(value) => props.onSendToAgent(value)}
+        />
         <Textarea
           class="browser-comment-input"
           rows={1}
@@ -287,9 +372,11 @@ export function BrowserCommentPreviewCard(props: BrowserCommentPreviewCardProps)
       aria-hidden="true"
     >
       <div class="browser-comment-thread-head">
-        <span class="browser-comment-number" aria-hidden="true">
-          {props.number}
-        </span>
+        <Show when={props.number > 0}>
+          <span class="browser-comment-number" aria-hidden="true">
+            {props.number}
+          </span>
+        </Show>
         <span class="browser-comment-author">{t("browser.comment.you")}</span>
         <span class="browser-comment-time">{relativeTime(props.comment.createdAt, t, format)}</span>
       </div>
@@ -298,5 +385,86 @@ export function BrowserCommentPreviewCard(props: BrowserCommentPreviewCardProps)
         {t("browser.comment.replyCount", { count: props.comment.replies.length })}
       </span>
     </div>
+  );
+}
+
+export function BrowserCommentListCard(props: BrowserCommentListCardProps) {
+  const { t } = useText();
+  const unresolved = () => props.rows.filter((row) => row.state !== "resolved");
+  const resolved = () => props.rows.filter((row) => row.state === "resolved");
+  return (
+    <div class="browser-comment-card browser-comment-list" style={{ "max-height": `${props.maxHeight}px` }}>
+      <div class="browser-comment-list-head">
+        <span class="browser-comment-list-title">{t("browser.comment.showAll", { count: unresolved().length })}</span>
+      </div>
+      <Show
+        when={props.rows.length > 0}
+        fallback={<p class="browser-comment-list-empty">{t("browser.comment.empty")}</p>}
+      >
+        <div class="browser-comment-list-scroll">
+          <ol class="browser-comment-list-items">
+            <For each={unresolved()}>
+              {(row) => <CommentRowButton row={row} disabled={props.disabled} onSelect={props.onSelect} />}
+            </For>
+          </ol>
+          <Show when={resolved().length > 0}>
+            <details class="browser-comment-resolved">
+              <summary>{t("browser.comment.resolvedGroup", { count: resolved().length })}</summary>
+              <ol class="browser-comment-list-items">
+                <For each={resolved()}>
+                  {(row) => <CommentRowButton row={row} disabled={props.disabled} onSelect={props.onSelect} />}
+                </For>
+              </ol>
+            </details>
+          </Show>
+        </div>
+      </Show>
+      <Show when={props.draftCount > 0}>
+        <Button
+          class="browser-comment-send-drafts"
+          size="sm"
+          disabled={props.disabled}
+          onClick={() => props.onSendDrafts()}
+        >
+          {t("browser.comment.send.drafts", { count: props.draftCount })}
+        </Button>
+      </Show>
+    </div>
+  );
+}
+
+function CommentRowButton(props: {
+  row: BrowserCommentListRow;
+  disabled?: boolean | undefined;
+  onSelect: (commentId: string) => void;
+}) {
+  const { t } = useText();
+  return (
+    <li>
+      <Button
+        variant="ghost"
+        class="browser-comment-row"
+        data-state={props.row.state}
+        disabled={props.disabled}
+        onClick={() => props.onSelect(props.row.id)}
+      >
+        <Show when={props.row.number > 0}>
+          <span class="browser-comment-row-number" aria-hidden="true">
+            {props.row.number}
+          </span>
+        </Show>
+        <span class="browser-comment-row-main">
+          <span class="browser-comment-row-text">{props.row.text}</span>
+          <span class="browser-comment-row-meta">
+            {t(commentStateKey(props.row))}
+            <Show when={props.row.replies > 0}> · {t("browser.comment.replyCount", { count: props.row.replies })}</Show>
+            <Show when={!props.row.onPage}> · {t("browser.comment.notOnPage")}</Show>
+          </span>
+        </span>
+        <Show when={props.row.hasNewReply}>
+          <span class="browser-comment-new-reply" aria-hidden="true" />
+        </Show>
+      </Button>
+    </li>
   );
 }

@@ -124,6 +124,8 @@ export function createMockBrowser(
       return () => browserAnnotateListeners.delete(listener);
     },
     onAnnotateHover: () => () => {},
+    onAnnotatePaused: () => () => {},
+    onAnnotateListClosed: () => () => {},
     onAnnotateEnded: (listener) => {
       browserAnnotateEndedListeners.add(listener);
       return () => browserAnnotateEndedListeners.delete(listener);
@@ -140,6 +142,11 @@ export function createMockBrowser(
       emit(browserAnnotateListeners, { tabId, pins: clone(pins), pinId: null });
       return clone(pins);
     },
+    captureAnnotate: async ({ tabId }) => {
+      const tab = browserTabs.find((entry) => entry.id === tabId);
+      return tab && URL.canParse(tab.url) ? ANNOTATE_IMAGE : null;
+    },
+    clearAnnotateReplyDots: async () => undefined,
     stopAnnotate: async ({ tabId, save }) => {
       const pins = annotationPins.get(tabId) ?? [];
       annotationPins.delete(tabId);

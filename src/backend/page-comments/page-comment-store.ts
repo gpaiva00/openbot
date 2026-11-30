@@ -77,6 +77,7 @@ export class PageCommentStore implements PageCommentOperations {
   readonly #database: OpenBotDatabase;
   readonly #now: () => Date;
   readonly #listeners = new Set<(agentId: string, page: string) => void>();
+  readonly #replyListeners = new Set<(change: { agentId: string; page: string; commentId: string }) => void>();
 
   constructor(options: PageCommentStoreOptions) {
     this.#database = options.database;
@@ -87,6 +88,13 @@ export class PageCommentStore implements PageCommentOperations {
     this.#listeners.add(listener);
     return () => {
       this.#listeners.delete(listener);
+    };
+  }
+
+  onAgentReply(listener: (change: { agentId: string; page: string; commentId: string }) => void): () => void {
+    this.#replyListeners.add(listener);
+    return () => {
+      this.#replyListeners.delete(listener);
     };
   }
 
@@ -298,10 +306,11 @@ export class PageCommentStore implements PageCommentOperations {
           )
           .run(randomUUID(), commentId, author, text.trim(), now);
         this.#db.prepare("UPDATE page_comments SET updated_at = ? WHERE comment_id = ?").run(now, commentId);
-        return { agentId: comment.agentId, page: comment.page };
+        return { agentId: comment.agentId, page: comment.page, commentId };
       });
     });
     this.#publish(changed);
+    if (author === "agent") for (const listener of this.#replyListeners) listener(changed);
     return yield* attempt(() => this.#comment(commentId));
   });
 

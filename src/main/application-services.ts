@@ -1565,6 +1565,10 @@ export async function createApplicationServices({
     },
     closeCard: (tabId) => browser.closeAnnotateCard(tabId),
     closePreview: (tabId) => browser.closeAnnotatePreview(tabId),
+    openList: (tabId) => {
+      browser.annotateList(tabId, { kind: "local" });
+    },
+    closeList: (tabId) => browser.closeAnnotateList(tabId),
     focusPage: (tabId) => browser.focusPage(tabId),
   });
   browser.setMainPageListener((page) => {
@@ -1583,6 +1587,13 @@ export async function createApplicationServices({
   const stopAnnotateHover = browser.onAnnotateHover((hover) =>
     sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateHover, hover),
   );
+  const stopAnnotatePaused = browser.onAnnotatePaused((tabId, paused) => {
+    if (paused) browserComment.endSession(tabId);
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotatePaused, { tabId, paused });
+  });
+  const stopAnnotateListClosed = browser.onAnnotateListClosed((tabId) =>
+    sendToRenderer(mainWindow, IPC_ENDPOINTS.browser.annotateListClosed, { tabId }),
+  );
   teardown.push(TEARDOWN_ORDER.browserDock, "the browser dock", () => {
     browser.setMainPageListener(null);
     stopAnnotateChanged();
@@ -1590,6 +1601,8 @@ export async function createApplicationServices({
     stopAnnotateEnded();
     stopAnnotateCardClosed();
     stopAnnotateHover();
+    stopAnnotatePaused();
+    stopAnnotateListClosed();
     browserDock.destroy();
   });
   teardown.push(TEARDOWN_ORDER.browserComment, "the browser comment card", () => browserComment.destroy());
@@ -1597,7 +1610,13 @@ export async function createApplicationServices({
     sendToRenderer(mainWindow, IPC_ENDPOINTS.pageComments.changed, { agentId, page });
     browser.refreshAnnotateMarkers(agentId, page, pageComments.savedMarkers(agentId, page));
   });
-  teardown.push(TEARDOWN_ORDER.pageComments, "the page comments", stopPageCommentChanged);
+  const stopPageCommentReply = pageComments.onAgentReply((change) =>
+    browser.markAnnotateReply(change.agentId, change.page, change.commentId),
+  );
+  teardown.push(TEARDOWN_ORDER.pageComments, "the page comments", () => {
+    stopPageCommentChanged();
+    stopPageCommentReply();
+  });
   browser.onChanged((tabs, activeTabId) => forwardBrowserDisplayState(LOCAL_SERVER_ID, { tabs, activeTabId }));
   const setupFile = join(app.getPath("userData"), SETUP_FILE);
   const analyticsPreferenceFile = join(app.getPath("userData"), ANALYTICS_PREFERENCE_FILE);
@@ -2271,6 +2290,7 @@ export async function createApplicationServices({
     store,
     mailbox,
     browser,
+    pageComments,
     usageReportWorkerPath: join(__dirname, "usage-report-worker.js"),
     finishCheck: true,
     cacheExpiryCompaction: () => cacheExpiryCompaction.get().enabled,

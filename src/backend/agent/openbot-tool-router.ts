@@ -113,6 +113,7 @@ import {
   htmlRenderToolSchema,
   MARKETPLACE_APP_IDS,
   removeApiKeyToolSchema,
+  replyPageCommentsToolSchema,
   requestApiKeyToolSchema,
   requestLocationToolSchema,
   routineReportFailureToolSchema,
@@ -122,6 +123,8 @@ import {
   setBackdropToolSchema,
   webSearchToolSchema,
 } from "../openbot-tools";
+import { pageCommentReplyRefusal, pageCommentReplyStatus } from "../page-comments/page-comment-replies";
+import type { PageCommentOperations } from "../page-comments/page-comment-store";
 import { PASSWORD_MANAGER_BRANDS } from "../password-vault";
 import {
   type AppServerRequest,
@@ -535,6 +538,7 @@ export interface OpenBotToolRouterOptions {
   mcpServerOwners?: McpServerOwnerHooks | undefined;
   apiKeys?: AgentApiKeys | null | undefined;
   vaultItems?: VaultItems | null | undefined;
+  pageComments?: PageCommentOperations | null | undefined;
   codexSubagentParent?: ((childThreadId: string) => CodexSubagentParent | undefined) | undefined;
   clientBrowser?: ClientBrowser | null | undefined;
   fromChrome?: ((deliveryId: string) => boolean) | undefined;
@@ -596,6 +600,7 @@ export class OpenBotToolRouter {
   readonly #mcpServerOwners: McpServerOwnerHooks | null;
   readonly #apiKeys: AgentApiKeys | null;
   readonly #vaultItems: VaultItems | null;
+  readonly #pageComments: PageCommentOperations | null;
   readonly #hooks: OpenBotToolRouterHooks;
   readonly #interruptTool: AgentInterruptTool;
   readonly #browserSchemasGiven = new Set<string>();
@@ -665,6 +670,7 @@ export class OpenBotToolRouter {
     this.#mcpServerOwners = options.mcpServerOwners ?? null;
     this.#apiKeys = options.apiKeys ?? null;
     this.#vaultItems = options.vaultItems ?? null;
+    this.#pageComments = options.pageComments ?? null;
     this.#hooks = options.hooks;
     this.#interruptTool = new AgentInterruptTool({
       store: options.store,
@@ -1031,6 +1037,11 @@ export class OpenBotToolRouter {
               if (result && !toolRequest.signal?.aborted && client.running) client.respond(toolRequest.id, result);
               return;
             }
+            if (toolRequest.params.tool === "reply_page_comments") {
+              const result = yield* this.#replyPageComments(toolRequest.params);
+              if (!toolRequest.signal?.aborted && client.running) client.respond(toolRequest.id, result);
+              return;
+            }
             if (API_KEY_TOOLS.has(toolRequest.params.tool)) {
               const result = yield* this.#apiKeyTool(client, toolRequest, toolRequest.params);
               if (result && !toolRequest.signal?.aborted && client.running) client.respond(toolRequest.id, result);
@@ -1221,6 +1232,47 @@ export class OpenBotToolRouter {
     this.#attention.surfaceUiBlock(client, request, { blockId: randomUUID(), spec, location: true });
     return null;
   }
+
+  readonly #replyPageComments = Effect.fn("OpenBotToolRouter.replyPageComments")(function* (
+    this: OpenBotToolRouter,
+    params: DynamicToolCallParams,
+  ) {
+    const agentId = this.#conversation.agentForThread(params.threadId);
+    if (!agentId) throw new Error("The calling OpenBot agent is unknown.");
+    const parsed = replyPageCommentsToolSchema.safeParse(params.arguments);
+    if (!parsed.success)
+      return openBotToolFailure(`${z.prettifyError(parsed.error)}\nCorrect the arguments and retry.`);
+    const threadId = this.#conversation.publicThreadId(agentId, params.threadId);
+    const refusal = pageCommentReplyRefusal({
+      external: Boolean(this.#messaging.store.linkForThread(threadId)),
+      channel: Boolean(this.#channels.store.channelForThread(threadId)),
+    });
+    if (refusal === "external")
+      return openBotToolFailure(
+        "reply_page_comments does not work in an external chat. Answer the person in your message.",
+      );
+    if (refusal === "channel")
+      return openBotToolFailure(
+        "reply_page_comments does not work in a channel, because all members read it. Answer in your message.",
+      );
+    const pageComments = this.#pageComments;
+    if (!pageComments) return openBotToolFailure("This OpenBot server cannot save replies to page comments.");
+    const replies: { commentId: string; status: ReturnType<typeof pageCommentReplyStatus> }[] = [];
+    for (const reply of parsed.data.replies) {
+      const found = yield* Effect.result(pageComments.get(reply.commentId));
+      const comment = Result.isSuccess(found) ? found.success : null;
+      if (!comment || comment.agentId !== agentId) {
+        replies.push({ commentId: reply.commentId, status: pageCommentReplyStatus(comment, agentId, false) });
+        continue;
+      }
+      const added = yield* Effect.result(pageComments.addReply(reply.commentId, "agent", reply.text));
+      replies.push({
+        commentId: reply.commentId,
+        status: pageCommentReplyStatus(comment, agentId, Result.isSuccess(added)),
+      });
+    }
+    return openBotToolResult({ replies });
+  });
 
   readonly #apiKeyTool = Effect.fn("OpenBotToolRouter.apiKeyTool")(function* (
     this: OpenBotToolRouter,

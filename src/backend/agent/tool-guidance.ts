@@ -218,6 +218,8 @@ function openbotGuidance(namespace: string, tool: string): string {
     case "create_channel":
     case "update_channel":
       return "First call openbot.list_channels with {} (no search needed) and change a channel that fits instead of making a second one. Pick an icon and hue that match the channel's purpose. Removing a member or archiving stops open channel work: confirm with ask_ui unless the user asked for exactly that.";
+    case "reply_page_comments":
+      return "Make the changes that the comments ask for first. Then send one short reply for each comment, with the comment id from page-comments.txt. Do not resolve the comments: the person resolves them.";
     default:
       return "";
   }

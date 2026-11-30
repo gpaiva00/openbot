@@ -75,6 +75,8 @@ import {
 import { acceptEmpty, decodeVoid } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
 import {
+  parseBrowserAnnotateCapture,
+  parseBrowserAnnotateClearReplies,
   parseBrowserAnnotateRemove,
   parseBrowserAnnotateScroll,
   parseBrowserAnnotateStop,
@@ -133,6 +135,8 @@ export interface BrowserIpcDependencies {
     | "annotateState"
     | "removeAnnotatePin"
     | "stopAnnotate"
+    | "captureAnnotate"
+    | "clearAnnotateReplyDots"
     | "scrollToComment"
     | "listTabs"
     | "getDisplayState"
@@ -509,6 +513,18 @@ export function browserIpcHandlers({
           local: () => runCauseEffect(browser.stopAnnotate(input.tabId, { kind: "local" }, input.save)),
           remote: (serverId) =>
             annotateRequest(serverId, BROWSER_ANNOTATE_ROUTES.stop, decodeBrowserAnnotateResult, input),
+        }),
+      ),
+      captureAnnotate: payloadHandler(parseBrowserAnnotateCapture, (input) =>
+        routeToServer<string | null>(remoteServers.activeServerId, {
+          local: () => runCauseEffect(browser.captureAnnotate(input.tabId, { kind: "local" })),
+          remote: () => null,
+        }),
+      ),
+      clearAnnotateReplyDots: payloadHandler(parseBrowserAnnotateClearReplies, (input) =>
+        routeToServer<void>(remoteServers.activeServerId, {
+          local: () => browser.clearAnnotateReplyDots(input.tabId, input.commentIds),
+          remote: () => undefined,
         }),
       ),
       scrollToAnnotateComment: payloadHandler(parseBrowserAnnotateScroll, (input) =>

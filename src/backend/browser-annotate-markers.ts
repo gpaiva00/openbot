@@ -5,6 +5,7 @@ export interface BrowserAnnotateDrawMarker {
   x: number;
   y: number;
   label?: string;
+  dot?: boolean;
 }
 
 export interface BrowserAnnotateResolveEntry {
@@ -59,7 +60,12 @@ export function annotateMarkersScript(
   outline: BrowserAnnotateRect | null = null,
   color = "#2563eb",
 ): string {
-  const markers = pins.map((pin, index) => ({ x: pin.x, y: pin.y, label: pin.label ?? String(index + 1) }));
+  const markers = pins.map((pin, index) => ({
+    x: pin.x,
+    y: pin.y,
+    label: pin.label ?? String(index + 1),
+    dot: pin.dot === true,
+  }));
   const shape = outline && { x: outline.x, y: outline.y, width: outline.width, height: outline.height };
   return `(() => {
   const markers = ${JSON.stringify(markers)};
@@ -103,6 +109,18 @@ export function annotateMarkersScript(
     for (const [name, value] of markerStyle) element.style.setProperty(name, value, "important");
     element.style.setProperty("left", String(Math.round(marker.x - scrollX - anchor.left - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
     element.style.setProperty("top", String(Math.round(marker.y - scrollY - anchor.top - ${BROWSER_ANNOTATE_MARKER_SIZE / 2})) + "px", "important");
+    if (marker.dot) {
+      const dot = document.createElement("span");
+      dot.style.setProperty("position", "absolute", "important");
+      dot.style.setProperty("top", "-2px", "important");
+      dot.style.setProperty("right", "-2px", "important");
+      dot.style.setProperty("width", "8px", "important");
+      dot.style.setProperty("height", "8px", "important");
+      dot.style.setProperty("border-radius", "50%", "important");
+      dot.style.setProperty("background", "#dc2626", "important");
+      dot.style.setProperty("box-shadow", "0 0 0 1px #ffffff", "important");
+      element.appendChild(dot);
+    }
     root.appendChild(element);
   }
   return true;

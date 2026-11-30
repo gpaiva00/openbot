@@ -20,6 +20,8 @@ const logger = createOpenBotLogger("browser-comment-overlay");
 
 const INITIAL_HEIGHT = 120;
 const MARKER_GAP = 6;
+const LIST_WIDTH = 340;
+const LIST_MARGIN = 8;
 
 export interface BrowserCommentPoint {
   x: number;
@@ -47,6 +49,8 @@ export interface BrowserCommentOverlayOptions {
   openCard: (tabId: string, id: string) => void;
   closeCard: (tabId: string) => void;
   closePreview: (tabId: string) => void;
+  openList: (tabId: string) => void;
+  closeList: (tabId: string) => void;
   focusPage: (tabId: string) => void;
 }
 
@@ -77,6 +81,20 @@ export function browserCommentLayout(
   const x = Math.min(Math.max(wantedX, page.bounds.x), page.bounds.x + page.bounds.width - cardWidth);
   const y = Math.min(Math.max(pinY, page.bounds.y), page.bounds.y + page.bounds.height - cardHeight);
   return { x, y, width: cardWidth, height: cardHeight };
+}
+
+export function browserCommentListLayout(page: BrowserMainPage, height: number, width = LIST_WIDTH): Rectangle | null {
+  const zoom = page.zoomFactor > 0 ? page.zoomFactor : 1;
+  const cardWidth = Math.min(Math.round(width * zoom), page.bounds.width);
+  const margin = Math.round(LIST_MARGIN * zoom);
+  const cardHeight = Math.min(Math.round(height * zoom), page.bounds.height - margin * 2);
+  if (cardHeight <= 0) return null;
+  return {
+    x: page.bounds.x + page.bounds.width - cardWidth - margin,
+    y: page.bounds.y + margin,
+    width: cardWidth,
+    height: cardHeight,
+  };
 }
 
 export class BrowserCommentOverlayFailed extends Schema.TaggedError<BrowserCommentOverlayFailed>()(
@@ -137,12 +155,15 @@ export class BrowserCommentOverlay {
     const previous = this.#presentation;
     const targetId = browserCommentPresentationId(presentation);
     const preview = presentation.kind === "preview";
+    const list = presentation.kind === "list";
     const sameCard =
       previous !== null &&
       previous.tabId === presentation.tabId &&
       browserCommentPresentationId(previous) === targetId &&
       previous.kind !== "preview" &&
       !preview;
+    if (list && previous !== null && previous.kind !== "list")
+      this.#options[previous.kind === "preview" ? "closePreview" : "closeCard"](previous.tabId);
     this.#presentation = presentation;
     this.#floating = presentation.kind === "thread" && presentation.floating === true;
     if (sameCard && this.#view) {
@@ -160,14 +181,15 @@ export class BrowserCommentOverlay {
     this.#scroll = { x: 0, y: 0 };
     this.#scrollKnown = false;
     this.#focused = false;
-    if (!location && !this.#floating) {
+    if (!location && !this.#floating && !list) {
       if (preview) this.#options.closePreview(presentation.tabId);
       else this.#options.closeCard(presentation.tabId);
       this.#sync();
       return;
     }
     yield* this.#ensureView();
-    if (!preview && !this.#floating) this.#options.openCard(presentation.tabId, targetId);
+    if (list) this.#options.openList(presentation.tabId);
+    else if (!preview && !this.#floating) this.#options.openCard(presentation.tabId, targetId);
     const view = this.#view;
     if (view && this.#loaded) this.#sendPresentation(view, presentation);
     this.#sync();
@@ -191,7 +213,7 @@ export class BrowserCommentOverlay {
     this.#scrollKnown = true;
     const presentation = this.#presentation;
     let moved = false;
-    if (presentation && !this.#floating) {
+    if (presentation && !this.#floating && presentation.kind !== "list") {
       const relocated = this.#options.relocate(presentation.tabId, browserCommentPresentationId(presentation));
       moved =
         (relocated === null) !== (previousLocation === null) ||
@@ -293,14 +315,15 @@ export class BrowserCommentOverlay {
 
   #clear(): void {
     const tabId = this.#presentation?.tabId;
-    const preview = this.#presentation?.kind === "preview";
+    const kind = this.#presentation?.kind;
     this.#presentation = null;
     this.#location = null;
     this.#floating = false;
     this.#scroll = { x: 0, y: 0 };
     this.#scrollKnown = false;
     if (tabId) {
-      if (preview) this.#options.closePreview(tabId);
+      if (kind === "preview") this.#options.closePreview(tabId);
+      else if (kind === "list") this.#options.closeList(tabId);
       else this.#options.closeCard(tabId);
     }
     if (this.#focused) {
@@ -341,13 +364,12 @@ export class BrowserCommentOverlay {
     const presentation = this.#presentation;
     const location = this.#floating ? this.#floatingLocation() : this.#location;
     const layout =
-      !this.#destroyed &&
-      presentation &&
-      page &&
-      location &&
-      this.#scrollKnown &&
-      this.#options.allowed(presentation.tabId)
-        ? browserCommentLayout(page, location.point, this.#scroll, this.#height)
+      !this.#destroyed && presentation && page && this.#options.allowed(presentation.tabId)
+        ? presentation.kind === "list"
+          ? browserCommentListLayout(page, this.#height)
+          : location && this.#scrollKnown
+            ? browserCommentLayout(page, location.point, this.#scroll, this.#height)
+            : null
         : null;
     const visible = Boolean(layout && view && this.#loaded && !window.isDestroyed());
     const wantsFocus = presentation !== null && presentation.kind !== "preview";
